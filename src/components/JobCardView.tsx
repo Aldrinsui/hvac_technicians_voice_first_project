@@ -62,7 +62,7 @@ function ConfidencePill({ value }: { value: number }) {
   );
 }
 
-export const JobCardView: React.FC<JobCardViewProps> = ({
+const JobCardViewInner: React.FC<JobCardViewProps> = ({
   jobCard,
   phase,
   needsDisambiguation,
@@ -519,10 +519,14 @@ export const JobCardView: React.FC<JobCardViewProps> = ({
             <button
               type="button"
               onClick={onConfirmAndSend}
+              title="Confirm & Send Receipt (Shortcut: C)"
               className="flex items-center gap-1.5 rounded-lg bg-sage hover:bg-sage/90 active:scale-95 px-4 py-2 text-xs font-bold text-[#FCFBF8] shadow-sm transition-all"
             >
               <CheckCircle2 className="h-4 w-4" />
               Confirm &amp; Send Receipt
+              <kbd className="hidden lg:inline-block rounded bg-black/20 px-1 font-mono text-[9px]">
+                C
+              </kbd>
             </button>
           </div>
         </div>
@@ -530,3 +534,5 @@ export const JobCardView: React.FC<JobCardViewProps> = ({
     </section>
   );
 };
+
+export const JobCardView = React.memo(JobCardViewInner);

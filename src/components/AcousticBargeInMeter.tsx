@@ -17,7 +17,7 @@ const BAND_LABELS = [
   '1.5k', '1.8k', '2.1k', '2.4k', '2.8k', '3.2k',
 ];
 
-export const AcousticBargeInMeter: React.FC<AcousticBargeInMeterProps> = ({
+const AcousticBargeInMeterInner: React.FC<AcousticBargeInMeterProps> = ({
   decision,
   suppressedNoiseCount,
   validBargeInCount,
@@ -103,9 +103,13 @@ export const AcousticBargeInMeter: React.FC<AcousticBargeInMeterProps> = ({
           <button
             type="button"
             onClick={onInjectCompressorNoise}
-            className="rounded-lg border border-ochre/40 bg-ochre-soft hover:bg-ochre/15 px-2.5 py-1 text-[11px] font-bold text-ochre transition-colors active:scale-95"
+            title="Test Compressor Spike (Shortcut: N)"
+            className="inline-flex items-center gap-1 rounded-lg border border-ochre/40 bg-ochre-soft hover:bg-ochre/15 px-2.5 py-1 text-[11px] font-bold text-ochre transition-colors active:scale-95"
           >
             Test Compressor Spike
+            <kbd className="hidden lg:inline-block rounded border border-ochre/30 bg-paper-card px-1 font-mono text-[9px]">
+              N
+            </kbd>
           </button>
         </div>
       </div>
@@ -243,3 +247,5 @@ export const AcousticBargeInMeter: React.FC<AcousticBargeInMeterProps> = ({
     </section>
   );
 };
+
+export const AcousticBargeInMeter = React.memo(AcousticBargeInMeterInner);

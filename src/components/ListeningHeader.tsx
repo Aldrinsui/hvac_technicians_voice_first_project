@@ -3,13 +3,16 @@ import {
   Activity,
   ChevronDown,
   ChevronUp,
+  Keyboard,
   Mic,
   MicOff,
   Package,
   Radio,
   RotateCcw,
   Send,
+  SlidersHorizontal,
   Volume2,
+  VolumeX,
   Zap,
 } from 'lucide-react';
 import type {
@@ -19,6 +22,7 @@ import type {
   IncrementalBufferSnapshot,
   InstantaneousResponsePlan,
 } from '../types/dialogue';
+import type { VoiceGenderMode, VoiceSettings } from '../voice/speechController';
 
 interface ListeningHeaderProps {
   isListening: boolean;
@@ -28,6 +32,12 @@ interface ListeningHeaderProps {
   endpointing: EndpointingDecision;
   lastCorrection: AsrCorrectionResult | null;
   responsePlan: InstantaneousResponsePlan;
+  voiceSettings: VoiceSettings;
+  availableVoices: SpeechSynthesisVoice[];
+  shortcutsOpen: boolean;
+  onToggleShortcuts: () => void;
+  onUpdateVoiceSettings: (next: Partial<VoiceSettings>) => void;
+  onTestVoice: () => void;
   onToggleMic: () => void;
   onSimulateBargeIn: () => void;
   onOpenInventory: () => void;
@@ -75,7 +85,28 @@ const QUICK_VOICE_CHIPS = [
   { label: 'Cancel', phrase: 'Cancel' },
 ];
 
-export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
+const GENDER_OPTIONS: Array<{ id: VoiceGenderMode; label: string }> = [
+  { id: 'female', label: 'Female' },
+  { id: 'male', label: 'Male' },
+  { id: 'auto', label: 'Auto' },
+];
+
+const SPEED_OPTIONS = [0.9, 1.05, 1.2, 1.35];
+
+const SHORTCUT_ITEMS = [
+  { key: 'M', desc: 'Toggle Hands-Free Mic' },
+  { key: 'B', desc: 'Simulate Barge-In Interrupt' },
+  { key: 'C', desc: 'Confirm & Send Receipt' },
+  { key: 'N', desc: 'Test Compressor Spike' },
+  { key: '1–4', desc: 'Run Preset Scenarios 1–4' },
+  { key: 'V', desc: 'Open Van Stock & Claims' },
+  { key: 'T', desc: 'Open Research Telemetry' },
+  { key: 'R', desc: 'Reset Current Job Card' },
+  { key: '?', desc: 'Toggle Shortcuts Help' },
+  { key: 'Esc', desc: 'Close Drawers / Blur Input' },
+];
+
+const ListeningHeaderInner: React.FC<ListeningHeaderProps> = ({
   isListening,
   micNotice,
   phase,
@@ -83,6 +114,12 @@ export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
   endpointing,
   lastCorrection,
   responsePlan,
+  voiceSettings,
+  availableVoices,
+  shortcutsOpen,
+  onToggleShortcuts,
+  onUpdateVoiceSettings,
+  onTestVoice,
   onToggleMic,
   onSimulateBargeIn,
   onOpenInventory,
@@ -93,6 +130,7 @@ export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
   warrantyCount,
 }) => {
   const [diffExpanded, setDiffExpanded] = useState(false);
+  const [voicePanelOpen, setVoicePanelOpen] = useState(false);
   const [manualText, setManualText] = useState('');
 
   const phaseStyle = PHASE_STYLES[phase];
@@ -156,15 +194,18 @@ export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
           })}
         </nav>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={onOpenInventory}
-            className="relative flex items-center gap-1.5 rounded-lg border border-paper-border bg-paper-card hover:bg-paper-well px-3 py-2 text-xs font-semibold text-ink transition-colors"
+            className="relative flex items-center gap-1.5 rounded-lg border border-paper-border bg-paper-card hover:bg-paper-well px-2.5 sm:px-3 py-2 text-xs font-semibold text-ink transition-colors"
             aria-label="Open Van Stock and Warranty Queue"
           >
             <Package className="h-4 w-4 text-copper" />
             <span className="hidden sm:inline">Van &amp; Claims</span>
+            <kbd className="hidden lg:inline-block rounded border border-paper-border bg-paper-well px-1 font-mono text-[9px] text-ink-subtle">
+              V
+            </kbd>
             {(warrantyCount > 0 || inventoryLowCount > 0) && (
               <span className="ml-0.5 rounded-full bg-copper px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FCFBF8]">
                 {warrantyCount > 0 ? warrantyCount : `!${inventoryLowCount}`}
@@ -175,14 +216,67 @@ export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
           <button
             type="button"
             onClick={onOpenTelemetry}
-            className="flex items-center gap-1.5 rounded-lg border border-paper-border bg-paper-card hover:bg-paper-well px-3 py-2 text-xs font-semibold text-ink transition-colors"
+            className="flex items-center gap-1.5 rounded-lg border border-paper-border bg-paper-card hover:bg-paper-well px-2.5 sm:px-3 py-2 text-xs font-semibold text-ink transition-colors"
             aria-label="Open Research Telemetry"
           >
             <Activity className="h-4 w-4 text-steel" />
             <span className="hidden sm:inline">Telemetry</span>
+            <kbd className="hidden lg:inline-block rounded border border-paper-border bg-paper-well px-1 font-mono text-[9px] text-ink-subtle">
+              T
+            </kbd>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleShortcuts}
+            className={`flex items-center gap-1 rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors ${
+              shortcutsOpen
+                ? 'border-copper bg-copper-soft text-copper'
+                : 'border-paper-border bg-paper-card hover:bg-paper-well text-ink-muted hover:text-ink'
+            }`}
+            aria-label="Toggle Keyboard Shortcuts"
+            title="Keyboard Shortcuts (?)"
+          >
+            <Keyboard className="h-4 w-4" />
+            <span className="hidden sm:inline font-mono text-[11px]">?</span>
           </button>
         </div>
       </div>
+
+      {/* Collapsible Keyboard Shortcuts Reference Strip */}
+      {shortcutsOpen && (
+        <div
+          className="workbench-surface rounded-xl p-3 border-copper/40"
+          role="region"
+          aria-label="Keyboard Shortcuts Reference"
+        >
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink">
+              Field Keyboard Shortcuts
+            </span>
+            <button
+              type="button"
+              onClick={onToggleShortcuts}
+              className="text-[11px] font-semibold text-ink-muted hover:text-ink"
+            >
+              Close (Esc)
+            </button>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+            {SHORTCUT_ITEMS.map((item) => (
+              <div
+                key={item.key}
+                className="flex items-center gap-2 rounded-md border border-paper-border bg-paper-well/60 px-2 py-1.5 text-[11px]"
+              >
+                <kbd className="rounded border border-paper-border bg-paper-card px-1.5 py-0.5 font-mono text-[10px] font-bold text-copper shrink-0">
+                  {item.key}
+                </kbd>
+                <span className="text-ink-muted truncate">{item.desc}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Main Voice Console & Streaming Buffer Card */}
       <div className="workbench-surface rounded-xl p-4">
@@ -201,6 +295,7 @@ export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
                     : 'border-paper-border bg-paper-well text-ink hover:border-copper/70'
                 }`}
                 aria-label={isListening ? 'Stop Listening' : 'Start Hands-Free Mic'}
+                title="Toggle Mic (Shortcut: M)"
               >
                 {isListening ? <Mic className="h-7 w-7" /> : <MicOff className="h-6 w-6 text-ink-muted" />}
               </button>
@@ -217,11 +312,14 @@ export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
                 <span className="text-[11px] font-mono font-medium text-ink-muted">
                   {isListening ? 'MIC ACTIVE (en-IN)' : 'STANDBY / PRESETS'}
                 </span>
+                <kbd className="hidden sm:inline-block rounded border border-paper-border bg-paper-well px-1.5 py-0.5 font-mono text-[10px] text-ink-subtle">
+                  M: Mic
+                </kbd>
               </div>
               <p className="text-xs text-ink-muted">
                 {isListening
                   ? 'Speak Tanglish, Hinglish, or English—hands-free.'
-                  : 'Tap Mic for Bluetooth neckband voice, tap a quick chip, or run a preset.'}
+                  : 'Tap Mic (or press M) for voice, tap a quick chip, or run presets 1–4.'}
               </p>
             </div>
           </div>
@@ -229,12 +327,15 @@ export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
           <button
             type="button"
             onClick={onResetTurn}
-            title="New Job Card"
+            title="New Job Card (Shortcut: R)"
             className="flex items-center gap-1.5 rounded-lg border border-paper-border bg-paper-well/70 hover:bg-paper-well px-2.5 py-2 text-xs font-semibold text-ink-muted hover:text-ink transition-colors shrink-0"
             aria-label="Reset current job card"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Reset</span>
+            <kbd className="hidden lg:inline-block rounded border border-paper-border bg-paper-card px-1 font-mono text-[9px] text-ink-subtle">
+              R
+            </kbd>
           </button>
         </div>
 
@@ -384,7 +485,7 @@ export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
           )}
         </div>
 
-        {/* Module 5: Interruptible TTS Bar */}
+        {/* Module 5: Interruptible TTS Bar + Voice Gender/Speed Controls */}
         <div
           className={`mt-3 rounded-lg border p-3 transition-colors ${
             isTtsSpeaking
@@ -396,18 +497,30 @@ export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
-              <Volume2
-                className={`h-4 w-4 shrink-0 ${
-                  isTtsSpeaking
-                    ? 'text-copper animate-pulse'
-                    : responsePlan.status === 'INTERRUPTED'
-                      ? 'text-rust'
-                      : 'text-ink-muted'
-                }`}
-              />
+              <button
+                type="button"
+                onClick={() => onUpdateVoiceSettings({ muted: !voiceSettings.muted })}
+                className="rounded-md border border-paper-border bg-paper-card p-1.5 text-ink-muted hover:text-ink transition-colors shrink-0"
+                aria-label={voiceSettings.muted ? 'Unmute Voice Output' : 'Mute Voice Output'}
+                title={voiceSettings.muted ? 'Unmute Voice' : 'Mute Voice'}
+              >
+                {voiceSettings.muted ? (
+                  <VolumeX className="h-4 w-4 text-rust" />
+                ) : (
+                  <Volume2
+                    className={`h-4 w-4 ${
+                      isTtsSpeaking
+                        ? 'text-copper animate-pulse'
+                        : responsePlan.status === 'INTERRUPTED'
+                          ? 'text-rust'
+                          : 'text-ink-muted'
+                    }`}
+                  />
+                )}
+              </button>
               <div className="min-w-0">
                 <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-ink-muted block">
-                  TTS Response Plan · {responsePlan.status}
+                  TTS Response Plan · {voiceSettings.muted ? 'MUTED' : responsePlan.status}
                 </span>
                 <p className="text-xs font-medium text-ink truncate sm:whitespace-normal">
                   {responsePlan.text || 'Ready for voice log.'}
@@ -415,15 +528,121 @@ export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={onSimulateBargeIn}
-              className="flex items-center gap-1.5 rounded-lg border border-rust/40 bg-rust hover:bg-rust/90 active:scale-95 px-3 py-1.5 text-xs font-bold text-[#FCFBF8] shadow-sm transition-all shrink-0"
-            >
-              <Zap className="h-3.5 w-3.5" />
-              Simulate Barge-In Interrupt
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {/* Quick Female / Male / Auto Voice Switcher */}
+              <div
+                className="inline-flex rounded-lg border border-paper-border bg-paper-card p-0.5"
+                role="group"
+                aria-label="TTS Voice Gender"
+              >
+                {GENDER_OPTIONS.map((opt) => {
+                  const active = voiceSettings.genderMode === opt.id && !voiceSettings.voiceURI;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        onUpdateVoiceSettings({ genderMode: opt.id, voiceURI: null })
+                      }
+                      className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                        active
+                          ? 'bg-copper text-[#FCFBF8]'
+                          : 'text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setVoicePanelOpen((v) => !v)}
+                className={`flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition-colors ${
+                  voicePanelOpen
+                    ? 'border-steel bg-steel-soft text-steel'
+                    : 'border-paper-border bg-paper-card hover:bg-paper-well text-ink-muted hover:text-ink'
+                }`}
+                aria-label="Configure Voice & Speed"
+                title="Select specific OS voice & speed"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Voice</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onSimulateBargeIn}
+                title="Simulate Barge-In Interrupt (Shortcut: B)"
+                className="flex items-center gap-1.5 rounded-lg border border-rust/40 bg-rust hover:bg-rust/90 active:scale-95 px-3 py-1.5 text-xs font-bold text-[#FCFBF8] shadow-sm transition-all"
+              >
+                <Zap className="h-3.5 w-3.5" />
+                Simulate Barge-In Interrupt
+                <kbd className="hidden lg:inline-block rounded bg-black/20 px-1 font-mono text-[9px]">
+                  B
+                </kbd>
+              </button>
+            </div>
           </div>
+
+          {/* Expandable Voice & Speed Picker */}
+          {voicePanelOpen && (
+            <div className="mt-2.5 pt-2.5 border-t border-paper-border flex flex-wrap items-center gap-2 text-xs">
+              <label className="flex items-center gap-1.5 flex-1 min-w-[12rem]">
+                <span className="font-mono text-[10px] font-bold uppercase text-ink-muted shrink-0">
+                  Speaker:
+                </span>
+                <select
+                  value={voiceSettings.voiceURI ?? ''}
+                  onChange={(e) =>
+                    onUpdateVoiceSettings({
+                      voiceURI: e.target.value ? e.target.value : null,
+                    })
+                  }
+                  className="flex-1 rounded-md border border-paper-border bg-paper-card px-2 py-1 text-xs text-ink focus:border-copper focus:outline-none"
+                  aria-label="Select System Voice"
+                >
+                  <option value="">
+                    Auto ({voiceSettings.genderMode === 'female' ? 'Female priority' : voiceSettings.genderMode === 'male' ? 'Male priority' : 'System default'})
+                  </option>
+                  {availableVoices.map((v) => (
+                    <option key={v.voiceURI} value={v.voiceURI}>
+                      {v.name} ({v.lang})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="flex items-center gap-1">
+                <span className="font-mono text-[10px] font-bold uppercase text-ink-muted mr-0.5">
+                  Speed:
+                </span>
+                {SPEED_OPTIONS.map((spd) => (
+                  <button
+                    key={spd}
+                    type="button"
+                    onClick={() => onUpdateVoiceSettings({ rate: spd })}
+                    className={`rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
+                      Math.abs(voiceSettings.rate - spd) < 0.02
+                        ? 'border-copper bg-copper text-[#FCFBF8]'
+                        : 'border-paper-border bg-paper-card text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    {spd}x
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={onTestVoice}
+                className="rounded-md border border-sage/40 bg-sage-soft hover:bg-sage/20 px-2.5 py-1 text-[11px] font-bold text-sage transition-colors"
+              >
+                Test Voice
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Quick Text/Voice Command Injection Input */}
@@ -447,3 +666,5 @@ export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
     </header>
   );
 };
+
+export const ListeningHeader = React.memo(ListeningHeaderInner);

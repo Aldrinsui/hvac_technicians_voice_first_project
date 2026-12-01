@@ -95,4 +95,28 @@ describe('VayuLog App Integration & UI Controls', () => {
       { timeout: 3000 }
     );
   });
+
+  it('supports Female/Male voice profile selection and keyboard shortcuts', () => {
+    render(<App />);
+
+    // Voice gender switcher & voice settings panel
+    const maleBtn = screen.getByRole('button', { name: 'Male' });
+    fireEvent.click(maleBtn);
+    const voiceCfgBtn = screen.getByRole('button', { name: /Configure Voice & Speed/i });
+    fireEvent.click(voiceCfgBtn);
+    expect(screen.getByLabelText(/Select System Voice/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Test Voice/i })).toBeInTheDocument();
+
+    // Keyboard shortcut '?' opens shortcuts help
+    fireEvent.keyDown(window, { key: '?' });
+    expect(screen.getByText(/Field Keyboard Shortcuts/i)).toBeInTheDocument();
+
+    // Keyboard shortcut 'n' injects compressor spike
+    fireEvent.keyDown(window, { key: 'n' });
+    expect(screen.getByText(/Suppressed low-freq machinery\/compressor hum/i)).toBeInTheDocument();
+
+    // Keyboard shortcut 'Escape' closes shortcuts help
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByText(/Field Keyboard Shortcuts/i)).not.toBeInTheDocument();
+  });
 });

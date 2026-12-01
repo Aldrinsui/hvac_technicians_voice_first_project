@@ -42,7 +42,11 @@ import {
   detectExpectedBargeInKeyword,
 } from './voice/bargeInClassifier';
 import { IncrementalStabilityBuffer } from './voice/incrementalBuffer';
-import { SpeechController } from './voice/speechController';
+import {
+  DEFAULT_VOICE_SETTINGS,
+  SpeechController,
+  type VoiceSettings,
+} from './voice/speechController';
 import { evaluateSyntacticEndpointing } from './voice/turnTaking';
 import { AcousticBargeInMeter } from './components/AcousticBargeInMeter';
 import { InteractiveFieldBg } from './components/InteractiveFieldBg';
@@ -79,6 +83,21 @@ const INITIAL_BARGE_IN_DECISION: BargeInDecision = {
   timestamp: Date.now(),
 };
 
+const VOICE_SETTINGS_KEY = 'vayulog_voice_settings_v1';
+
+function loadVoiceSettings(): VoiceSettings {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return DEFAULT_VOICE_SETTINGS;
+    }
+    const raw = window.localStorage.getItem(VOICE_SETTINGS_KEY);
+    if (!raw) return DEFAULT_VOICE_SETTINGS;
+    return { ...DEFAULT_VOICE_SETTINGS, ...(JSON.parse(raw) as Partial<VoiceSettings>) };
+  } catch {
+    return DEFAULT_VOICE_SETTINGS;
+  }
+}
+
 export function App() {
   const [engineState, setEngineState] = useState<DialogueEngineState>(() =>
     createInitialDialogueEngineState()
@@ -105,6 +124,11 @@ export function App() {
 
   const [isInventoryOpen, setIsInventoryOpen] = useState(false);
   const [isTelemetryOpen, setIsTelemetryOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [voiceSettings, setVoiceSettings] = useState<VoiceSettings>(() => loadVoiceSettings());
+  const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>(() =>
+    SpeechController.getAvailableVoices()
+  );
   const [receiptModalData, setReceiptModalData] = useState<{
     completedJob: CompletedJobCard | null;
     deductedItems: string[];
@@ -333,19 +357,55 @@ export function App() {
     );
 
     speechControllerRef.current = controller;
+    controller.setVoiceSettings(voiceSettings);
     return () => {
       controller.stopListening();
       controller.cancelTts();
     };
   }, [processUtterancePipeline]);
 
-  const handleToggleMic = () => {
+  // Sync voice settings & listen for async browser SpeechSynthesis voices
+  useEffect(() => {
+    speechControllerRef.current?.setVoiceSettings(voiceSettings);
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(VOICE_SETTINGS_KEY, JSON.stringify(voiceSettings));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [voiceSettings]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const syncVoices = () => {
+      setAvailableVoices(SpeechController.getAvailableVoices());
+    };
+    syncVoices();
+    const synth = window.speechSynthesis;
+    synth.addEventListener?.('voiceschanged', syncVoices);
+    return () => {
+      synth.removeEventListener?.('voiceschanged', syncVoices);
+    };
+  }, []);
+
+  const handleToggleMic = useCallback(() => {
     if (isListening) {
       speechControllerRef.current?.stopListening();
     } else {
       void speechControllerRef.current?.startListening();
     }
-  };
+  }, [isListening]);
+
+  const handleUpdateVoiceSettings = useCallback((patch: Partial<VoiceSettings>) => {
+    setVoiceSettings((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleTestVoice = useCallback(() => {
+    speechControllerRef.current?.speak(
+      'VayuLog ready. Logged LG 1.5 Ton, R32 115 PSI, ₹1,800 UPI.'
+    );
+  }, []);
 
   const triggerSimulatedBargeIn = useCallback((utteranceHint = 'Change gas to 120 PSI') => {
     const startMs = performance.now();
@@ -479,7 +539,7 @@ export function App() {
         setEngineState(baseEngine);
         engineStateRef.current = baseEngine;
         speechControllerRef.current?.speak(baseEngine.instantaneousResponsePlan.text);
-        await wait(320);
+        await wait(110);
 
         // Now trigger genuine Module 2 + Module 5 vocal barge-in preemption
         triggerSimulatedBargeIn(preset.hypotheses[0].transcript);
@@ -523,7 +583,7 @@ export function App() {
       // If Preset 2, inject compressor noise spike first and log suppressed event
       if (preset.acousticProfile === 'COMPRESSOR_SPIKE_THEN_SPEECH') {
         handleInjectCompressorNoise();
-        await wait(240);
+        await wait(90);
       }
 
       // Stream frames through Module 1 IncrementalStabilityBuffer & Module 3 Endpointing
@@ -554,7 +614,7 @@ export function App() {
             editOverheadCount: prev.editOverheadCount + 1,
           }));
         }
-        await wait(140);
+        await wait(45);
       }
 
       await processUtterancePipeline(
@@ -615,6 +675,113 @@ export function App() {
     setActivePresetId(null);
   }, []);
 
+  const handleSimulateBargeIn = useCallback(
+    () => triggerSimulatedBargeIn('Change'),
+    [triggerSimulatedBargeIn]
+  );
+
+  const handleOpenInventory = useCallback(() => setIsInventoryOpen(true), []);
+  const handleOpenTelemetry = useCallback(() => setIsTelemetryOpen(true), []);
+  const handleToggleShortcuts = useCallback(() => setShortcutsOpen((v) => !v), []);
+
+  const handleSubmitManualUtterance = useCallback(
+    (txt: string) => {
+      void handleManualUtterance(txt);
+    },
+    [handleManualUtterance]
+  );
+
+  const handleRunPresetSafe = useCallback(
+    (preset: SimulationPreset) => {
+      void handleRunPreset(preset);
+    },
+    [handleRunPreset]
+  );
+
+  const handleCompleteMissingAmount = useCallback(() => {
+    void handleManualUtterance('Service charge 2200 Cash');
+  }, [handleManualUtterance]);
+
+  // Global keyboard shortcuts for fast hands-on operation
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const target = e.target as HTMLElement | null;
+      const isTypingTarget =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        Boolean(target?.isContentEditable);
+
+      if (e.key === 'Escape') {
+        if (isTypingTarget && target) target.blur();
+        setIsInventoryOpen(false);
+        setIsTelemetryOpen(false);
+        setShortcutsOpen(false);
+        setReceiptModalData({ completedJob: null, deductedItems: [], warrantyClaim: null });
+        return;
+      }
+
+      if (isTypingTarget) return;
+
+      const key = e.key.toLowerCase();
+      if (key === 'm') {
+        e.preventDefault();
+        handleToggleMic();
+      } else if (key === 'b') {
+        e.preventDefault();
+        handleSimulateBargeIn();
+      } else if (key === 'c') {
+        const cur = engineStateRef.current;
+        if (
+          cur.stableJobCardState.brand !== null &&
+          cur.stableJobCardState.pressurePsi !== null &&
+          cur.stableJobCardState.serviceChargeInr !== null &&
+          (cur.phase === 'CONFIRMATION' || cur.phase === 'CONFIGURATION' || cur.phase === 'FINAL_COMMIT')
+        ) {
+          e.preventDefault();
+          handleConfirmAndSend();
+        }
+      } else if (key === 'n') {
+        e.preventDefault();
+        handleInjectCompressorNoise();
+      } else if (key === 'v') {
+        e.preventDefault();
+        setIsInventoryOpen((v) => !v);
+      } else if (key === 't') {
+        e.preventDefault();
+        setIsTelemetryOpen((v) => !v);
+      } else if (key === 'r') {
+        e.preventDefault();
+        handleResetTurn();
+      } else if (e.key === '?') {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+      } else if (key === '1' || key === '2' || key === '3' || key === '4') {
+        const idx = Number(key) - 1;
+        const preset = SIMULATION_PRESETS[idx];
+        if (preset && !isRunningPreset) {
+          e.preventDefault();
+          void handleRunPreset(preset);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    handleConfirmAndSend,
+    handleInjectCompressorNoise,
+    handleResetTurn,
+    handleRunPreset,
+    handleSimulateBargeIn,
+    handleToggleMic,
+    isRunningPreset,
+  ]);
+
   const inventoryLowCount = useMemo(
     () => inventory.filter((item) => item.quantity <= item.minThreshold).length,
     [inventory]
@@ -642,11 +809,17 @@ export function App() {
           endpointing={endpointing}
           lastCorrection={lastCorrection}
           responsePlan={engineState.instantaneousResponsePlan}
+          voiceSettings={voiceSettings}
+          availableVoices={availableVoices}
+          shortcutsOpen={shortcutsOpen}
+          onToggleShortcuts={handleToggleShortcuts}
+          onUpdateVoiceSettings={handleUpdateVoiceSettings}
+          onTestVoice={handleTestVoice}
           onToggleMic={handleToggleMic}
-          onSimulateBargeIn={() => triggerSimulatedBargeIn('Change')}
-          onOpenInventory={() => setIsInventoryOpen(true)}
-          onOpenTelemetry={() => setIsTelemetryOpen(true)}
-          onSubmitManualUtterance={(txt) => void handleManualUtterance(txt)}
+          onSimulateBargeIn={handleSimulateBargeIn}
+          onOpenInventory={handleOpenInventory}
+          onOpenTelemetry={handleOpenTelemetry}
+          onSubmitManualUtterance={handleSubmitManualUtterance}
           onResetTurn={handleResetTurn}
           inventoryLowCount={inventoryLowCount}
           warrantyCount={warrantyQueue.length}
@@ -660,7 +833,7 @@ export function App() {
               needsDisambiguation={engineState.needsDisambiguation}
               onConfirmAndSend={handleConfirmAndSend}
               onCancelBill={handleCancelBill}
-              onPatchSlot={(txt) => void handleManualUtterance(txt)}
+              onPatchSlot={handleSubmitManualUtterance}
             />
           </div>
 
@@ -679,8 +852,8 @@ export function App() {
           activePresetId={activePresetId}
           isRunningPreset={isRunningPreset}
           needsMissingAmountFollowUp={needsMissingAmountFollowUp}
-          onRunPreset={(preset) => void handleRunPreset(preset)}
-          onCompleteMissingAmount={() => void handleManualUtterance('Service charge 2200 Cash')}
+          onRunPreset={handleRunPresetSafe}
+          onCompleteMissingAmount={handleCompleteMissingAmount}
         />
       </main>
 

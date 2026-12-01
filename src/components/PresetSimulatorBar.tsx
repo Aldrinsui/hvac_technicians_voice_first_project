@@ -10,7 +10,7 @@ interface PresetSimulatorBarProps {
   onCompleteMissingAmount: () => void;
 }
 
-export const PresetSimulatorBar: React.FC<PresetSimulatorBarProps> = ({
+const PresetSimulatorBarInner: React.FC<PresetSimulatorBarProps> = ({
   activePresetId,
   isRunningPreset,
   needsMissingAmountFollowUp,
@@ -81,3 +81,5 @@ export const PresetSimulatorBar: React.FC<PresetSimulatorBarProps> = ({
     </section>
   );
 };
+
+export const PresetSimulatorBar = React.memo(PresetSimulatorBarInner);

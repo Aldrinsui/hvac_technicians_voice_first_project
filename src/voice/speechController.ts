@@ -47,6 +47,133 @@ interface SpeechRecognitionLike {
 
 type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
+export type VoiceGenderMode = 'auto' | 'female' | 'male';
+
+export interface VoiceSettings {
+  genderMode: VoiceGenderMode;
+  voiceURI: string | null;
+  rate: number;
+  muted: boolean;
+}
+
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
+  genderMode: 'female',
+  voiceURI: null,
+  rate: 1.05,
+  muted: false,
+};
+
+const FEMALE_VOICE_HINTS = [
+  'female',
+  'heera',
+  'veena',
+  'lekha',
+  'priya',
+  'neerja',
+  'swara',
+  'aditi',
+  'kajal',
+  'raveena',
+  'samantha',
+  'victoria',
+  'karen',
+  'moira',
+  'tessa',
+  'fiona',
+  'zira',
+  'aria',
+  'jenny',
+  'ava',
+  'allison',
+  'susan',
+  'nicky',
+  'kate',
+  'serena',
+  'google uk english female',
+  'google हिन्दी',
+];
+
+const MALE_VOICE_HINTS = [
+  'male',
+  'rishi',
+  'prabhat',
+  'madhur',
+  'arjun',
+  'daniel',
+  'alex',
+  'fred',
+  'aaron',
+  'david',
+  'mark',
+  'george',
+  'oliver',
+  'arthur',
+  'google uk english male',
+];
+
+function scoreVoiceMatch(voice: SpeechSynthesisVoice, gender: VoiceGenderMode): number {
+  const name = voice.name.toLowerCase();
+  const lang = voice.lang.toLowerCase();
+  let score = 0;
+
+  if (lang === 'en-in') score += 40;
+  else if (lang.startsWith('en-')) score += 20;
+  else if (lang.startsWith('hi-')) score += 12;
+
+  if (gender === 'female') {
+    if (FEMALE_VOICE_HINTS.some((h) => name.includes(h))) score += 50;
+    if (MALE_VOICE_HINTS.some((h) => name.includes(h))) score -= 40;
+  } else if (gender === 'male') {
+    if (MALE_VOICE_HINTS.some((h) => name.includes(h))) score += 50;
+    if (FEMALE_VOICE_HINTS.some((h) => name.includes(h))) score -= 40;
+  } else if (voice.default) {
+    score += 10;
+  }
+
+  return score;
+}
+
+export function selectSpeechVoice(
+  voices: SpeechSynthesisVoice[],
+  settings: VoiceSettings
+): { voice: SpeechSynthesisVoice | null; pitch: number; matchedGender: boolean } {
+  if (voices.length === 0) {
+    return {
+      voice: null,
+      pitch: settings.genderMode === 'female' ? 1.14 : settings.genderMode === 'male' ? 0.9 : 1.0,
+      matchedGender: false,
+    };
+  }
+
+  if (settings.voiceURI) {
+    const exact = voices.find((v) => v.voiceURI === settings.voiceURI);
+    if (exact) {
+      return { voice: exact, pitch: 1.0, matchedGender: true };
+    }
+  }
+
+  const ranked = [...voices]
+    .map((v) => ({ v, score: scoreVoiceMatch(v, settings.genderMode) }))
+    .sort((a, b) => b.score - a.score);
+
+  const best = ranked[0]?.v ?? null;
+  const bestName = best?.name.toLowerCase() ?? '';
+  const hasFemaleMatch = FEMALE_VOICE_HINTS.some((h) => bestName.includes(h));
+  const hasMaleMatch = MALE_VOICE_HINTS.some((h) => bestName.includes(h));
+
+  let pitch = 1.0;
+  let matchedGender = true;
+  if (settings.genderMode === 'female' && !hasFemaleMatch) {
+    pitch = 1.15;
+    matchedGender = false;
+  } else if (settings.genderMode === 'male' && !hasMaleMatch) {
+    pitch = 0.88;
+    matchedGender = false;
+  }
+
+  return { voice: best, pitch, matchedGender };
+}
+
 export interface SpeechControllerCallbacks {
   onBufferUpdate: (snapshot: IncrementalBufferSnapshot, endpointing: EndpointingDecision) => void;
   onUtteranceEndpointed: (hypotheses: NBestHypothesis[]) => void;
@@ -75,6 +202,7 @@ export class SpeechController {
   private isTtsSpeaking = false;
   private latestTranscript = '';
   private latestHypotheses: NBestHypothesis[] = [];
+  private voiceSettings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS };
   private contextProvider: () => Omit<BargeInContext, 'isTtsSpeaking' | 'hasExpectedKeyword' | 'keywordMatched'>;
 
   constructor(
@@ -245,7 +373,25 @@ export class SpeechController {
     this.callbacks.onMicStateChange(false);
   }
 
+  public setVoiceSettings(next: VoiceSettings): void {
+    this.voiceSettings = { ...next };
+    if (next.muted && this.isTtsSpeaking) {
+      this.cancelTts();
+    }
+  }
+
+  public static getAvailableVoices(): SpeechSynthesisVoice[] {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
+    return window.speechSynthesis.getVoices();
+  }
+
   public speak(text: string): void {
+    if (this.voiceSettings.muted) {
+      this.isTtsSpeaking = false;
+      this.callbacks.onTtsStateChange(false);
+      return;
+    }
+
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       this.isTtsSpeaking = true;
       this.callbacks.onTtsStateChange(true);
@@ -254,9 +400,17 @@ export class SpeechController {
 
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'en-IN';
-    utterance.rate = 1.04;
-    utterance.pitch = 1.0;
+    const voices = window.speechSynthesis.getVoices();
+    const chosen = selectSpeechVoice(voices, this.voiceSettings);
+
+    if (chosen.voice) {
+      utterance.voice = chosen.voice;
+      utterance.lang = chosen.voice.lang || 'en-IN';
+    } else {
+      utterance.lang = 'en-IN';
+    }
+    utterance.rate = this.voiceSettings.rate || 1.05;
+    utterance.pitch = chosen.pitch;
 
     utterance.onstart = () => {
       this.isTtsSpeaking = true;
