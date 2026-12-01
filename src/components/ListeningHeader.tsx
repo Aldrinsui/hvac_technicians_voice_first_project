@@ -38,24 +38,42 @@ interface ListeningHeaderProps {
   warrantyCount: number;
 }
 
-const PHASE_STYLES: Record<DialoguePhase, { label: string; badge: string }> = {
+const PHASE_STYLES: Record<DialoguePhase, { label: string; badge: string; step: number }> = {
   CAPTURE: {
     label: 'CAPTURE',
-    badge: 'bg-sky-500/20 text-sky-300 border-sky-400/50',
+    badge: 'bg-steel-soft text-steel border-steel/30',
+    step: 1,
   },
   CONFIGURATION: {
     label: 'CONFIGURATION / PATCH',
-    badge: 'bg-amber-500/20 text-amber-300 border-amber-400/50',
+    badge: 'bg-copper-soft text-copper border-copper/35',
+    step: 2,
   },
   CONFIRMATION: {
     label: 'CONFIRMATION',
-    badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50',
+    badge: 'bg-sage-soft text-sage border-sage/35',
+    step: 3,
   },
   FINAL_COMMIT: {
     label: 'FINAL_COMMIT GUARD',
-    badge: 'bg-rose-500/20 text-rose-300 border-rose-400/50',
+    badge: 'bg-rust-soft text-rust border-rust/35',
+    step: 4,
   },
 };
+
+const FSM_STEPS: { phase: DialoguePhase; num: string; short: string }[] = [
+  { phase: 'CAPTURE', num: '01', short: 'Capture' },
+  { phase: 'CONFIGURATION', num: '02', short: 'Patch' },
+  { phase: 'CONFIRMATION', num: '03', short: 'Confirm' },
+  { phase: 'FINAL_COMMIT', num: '04', short: 'Commit' },
+];
+
+const QUICK_VOICE_CHIPS = [
+  { label: 'Confirm', phrase: 'Confirm' },
+  { label: 'Gas 120 PSI', phrase: 'Change gas to 120 PSI' },
+  { label: '₹2,200 Cash', phrase: 'Service charge 2200 Cash' },
+  { label: 'Cancel', phrase: 'Cancel' },
+];
 
 export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
   isListening,
@@ -87,35 +105,68 @@ export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
     setManualText('');
   };
 
+  const trpPct = Math.min(100, Math.round((endpointing.silenceWindowMs / 2200) * 100));
+
   return (
     <header className="space-y-3">
-      {/* Top Bar */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-400 text-slate-950 font-black text-lg shadow-lg shadow-amber-500/20">
-            V
+      {/* Top Field Dispatch Bar */}
+      <div className="workbench-surface rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-copper/40 bg-copper text-[#FCFBF8] font-mono font-bold text-base tracking-tight">
+            VL
           </div>
           <div>
-            <h1 className="text-lg font-extrabold tracking-tight text-white leading-none">
-              VayuLog
-            </h1>
-            <p className="text-[11px] font-medium text-slate-400 mt-0.5">
-              Voice-First HVAC Job & Warranty Logger
+            <div className="flex items-center gap-2">
+              <h1 className="text-lg font-bold tracking-tight text-ink leading-none">
+                VayuLog
+              </h1>
+              <span className="hidden sm:inline-block rounded border border-paper-border bg-paper-well px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase text-ink-muted">
+                Field Unit · en-IN
+              </span>
+            </div>
+            <p className="text-[11px] font-medium text-ink-muted mt-0.5">
+              Voice-First HVAC Job &amp; Warranty Logger
             </p>
           </div>
         </div>
+
+        {/* 4-Phase FSM Stepper (Desktop/Tablet) */}
+        <nav
+          aria-label="Dialogue state phase"
+          className="hidden md:flex items-center gap-1 rounded-lg border border-paper-border bg-paper-well/70 p-1"
+        >
+          {FSM_STEPS.map((s) => {
+            const active = s.phase === phase;
+            const passed = PHASE_STYLES[s.phase].step < phaseStyle.step;
+            return (
+              <div
+                key={s.phase}
+                className={`flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-mono transition-colors ${
+                  active
+                    ? 'bg-paper-card border border-paper-border font-bold text-ink shadow-sm'
+                    : passed
+                      ? 'text-sage font-semibold'
+                      : 'text-ink-subtle'
+                }`}
+              >
+                <span className="text-[10px] opacity-75">{s.num}</span>
+                <span>{s.short}</span>
+              </div>
+            );
+          })}
+        </nav>
 
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={onOpenInventory}
-            className="relative flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-100 hover:border-amber-400/60 transition-colors"
+            className="relative flex items-center gap-1.5 rounded-lg border border-paper-border bg-paper-card hover:bg-paper-well px-3 py-2 text-xs font-semibold text-ink transition-colors"
             aria-label="Open Van Stock and Warranty Queue"
           >
-            <Package className="h-4 w-4 text-amber-400" />
-            <span className="hidden sm:inline">Van & Claims</span>
+            <Package className="h-4 w-4 text-copper" />
+            <span className="hidden sm:inline">Van &amp; Claims</span>
             {(warrantyCount > 0 || inventoryLowCount > 0) && (
-              <span className="ml-0.5 rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-slate-950">
+              <span className="ml-0.5 rounded-full bg-copper px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FCFBF8]">
                 {warrantyCount > 0 ? warrantyCount : `!${inventoryLowCount}`}
               </span>
             )}
@@ -124,53 +175,53 @@ export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
           <button
             type="button"
             onClick={onOpenTelemetry}
-            className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-semibold text-slate-100 hover:border-sky-400/60 transition-colors"
+            className="flex items-center gap-1.5 rounded-lg border border-paper-border bg-paper-card hover:bg-paper-well px-3 py-2 text-xs font-semibold text-ink transition-colors"
             aria-label="Open Research Telemetry"
           >
-            <Activity className="h-4 w-4 text-sky-400" />
+            <Activity className="h-4 w-4 text-steel" />
             <span className="hidden sm:inline">Telemetry</span>
           </button>
         </div>
       </div>
 
-      {/* Main Outdoor High-Contrast Mic & Phase Card */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/95 p-4 shadow-xl">
+      {/* Main Voice Console & Streaming Buffer Card */}
+      <div className="workbench-surface rounded-xl p-4">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3.5">
-            <div className="relative flex items-center justify-center">
+            <div className="relative flex items-center justify-center shrink-0">
               {isListening && (
-                <span className="absolute inset-0 rounded-full bg-amber-400/40 animate-pulse-ring" />
+                <span className="absolute inset-0 rounded-full bg-copper/25 animate-pulse-ring" />
               )}
               <button
                 type="button"
                 onClick={onToggleMic}
                 className={`relative z-10 flex h-16 w-16 items-center justify-center rounded-full border-2 font-bold transition-all active:scale-95 ${
                   isListening
-                    ? 'border-amber-300 bg-amber-400 text-slate-950 shadow-lg shadow-amber-400/30'
-                    : 'border-slate-600 bg-slate-800 text-slate-100 hover:border-amber-400'
+                    ? 'border-copper bg-copper text-[#FCFBF8] shadow-md'
+                    : 'border-paper-border bg-paper-well text-ink hover:border-copper/70'
                 }`}
                 aria-label={isListening ? 'Stop Listening' : 'Start Hands-Free Mic'}
               >
-                {isListening ? <Mic className="h-7 w-7" /> : <MicOff className="h-7 w-7" />}
+                {isListening ? <Mic className="h-7 w-7" /> : <MicOff className="h-6 w-6 text-ink-muted" />}
               </button>
             </div>
 
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold tracking-wide ${phaseStyle.badge}`}
+                  className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-bold tracking-wide ${phaseStyle.badge}`}
                 >
                   <Radio className="h-3 w-3" />
                   {phaseStyle.label}
                 </span>
-                <span className="text-[11px] font-mono text-slate-400">
+                <span className="text-[11px] font-mono font-medium text-ink-muted">
                   {isListening ? 'MIC ACTIVE (en-IN)' : 'STANDBY / PRESETS'}
                 </span>
               </div>
-              <p className="text-xs text-slate-300">
+              <p className="text-xs text-ink-muted">
                 {isListening
                   ? 'Speak Tanglish, Hinglish, or English—hands-free.'
-                  : 'Tap Mic for Bluetooth neckband voice, or run a preset below.'}
+                  : 'Tap Mic for Bluetooth neckband voice, tap a quick chip, or run a preset.'}
               </p>
             </div>
           </div>
@@ -179,36 +230,55 @@ export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
             type="button"
             onClick={onResetTurn}
             title="New Job Card"
-            className="rounded-xl border border-slate-700 bg-slate-800/80 p-2.5 text-slate-300 hover:text-white hover:border-slate-500 transition-colors"
+            className="flex items-center gap-1.5 rounded-lg border border-paper-border bg-paper-well/70 hover:bg-paper-well px-2.5 py-2 text-xs font-semibold text-ink-muted hover:text-ink transition-colors shrink-0"
             aria-label="Reset current job card"
           >
-            <RotateCcw className="h-4 w-4" />
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Reset</span>
           </button>
         </div>
 
+        {/* Interactive Quick Voice Command Chips */}
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-ink-subtle mr-1">
+            Quick Say:
+          </span>
+          {QUICK_VOICE_CHIPS.map((chip) => (
+            <button
+              key={chip.label}
+              type="button"
+              onClick={() => onSubmitManualUtterance(chip.phrase)}
+              className="rounded-md border border-paper-border bg-paper-well/60 hover:bg-paper-well hover:border-copper/50 px-2.5 py-1 text-[11px] font-semibold text-ink transition-colors active:scale-95"
+            >
+              “{chip.label}”
+            </button>
+          ))}
+        </div>
+
         {micNotice && (
-          <div className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          <div className="mt-3 rounded-lg border border-ochre/35 bg-ochre-soft px-3 py-2 text-xs font-medium text-ochre">
             {micNotice}
           </div>
         )}
 
         {/* Module 1 & 3: Streaming Transcript (Stable vs Unstable) + Dynamic Endpointing */}
-        <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950/90 p-3">
+        <div className="mt-3.5 workbench-well rounded-lg p-3">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
               Incremental Buffer (K=2)
             </span>
             <div className="flex items-center gap-2 text-[11px] font-mono">
-              <span className="text-slate-400">
-                Edit Overhead: <strong className="text-amber-300">{bufferSnapshot.editOverhead}</strong>
+              <span className="text-ink-muted">
+                Edit Overhead:{' '}
+                <strong className="text-copper">{bufferSnapshot.editOverhead}</strong>
               </span>
               <span
-                className={`rounded-md px-1.5 py-0.5 font-semibold ${
+                className={`rounded border px-1.5 py-0.5 font-semibold ${
                   endpointing.status === 'COMPLETE_SLOT_PHRASE'
-                    ? 'bg-emerald-500/20 text-emerald-300'
+                    ? 'border-sage/35 bg-sage-soft text-sage'
                     : endpointing.status === 'INCOMPLETE_CUE'
-                      ? 'bg-amber-500/20 text-amber-300'
-                      : 'bg-slate-800 text-slate-300'
+                      ? 'border-ochre/35 bg-ochre-soft text-ochre'
+                      : 'border-paper-border bg-paper-card text-ink-muted'
                 }`}
                 title={endpointing.reason}
               >
@@ -220,31 +290,56 @@ export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
           <div className="min-h-[2.25rem] text-sm leading-relaxed">
             {bufferSnapshot.stableText || bufferSnapshot.unstableTail ? (
               <>
-                <span className="font-semibold text-white">{bufferSnapshot.stableText}</span>
+                <span className="font-semibold text-ink">{bufferSnapshot.stableText}</span>
                 {bufferSnapshot.stableText && bufferSnapshot.unstableTail ? ' ' : ''}
                 {bufferSnapshot.unstableTail && (
-                  <span className="italic text-slate-400/75 underline decoration-dotted decoration-slate-600">
+                  <span className="italic text-ink-muted underline decoration-dotted decoration-ink-subtle">
                     {bufferSnapshot.unstableTail}
                   </span>
                 )}
               </>
             ) : (
-              <span className="text-slate-500 italic">
+              <span className="text-ink-subtle italic text-xs">
                 Waiting for speech stream... stable tokens solidify after K=2 matching frames.
               </span>
             )}
           </div>
 
+          {/* Subtle TRP Window Meter */}
+          <div className="mt-2 flex items-center gap-2">
+            <div className="h-1.5 flex-1 rounded-full bg-paper-card border border-paper-border/70 overflow-hidden">
+              <div
+                className={`h-full transition-all duration-200 ${
+                  endpointing.status === 'COMPLETE_SLOT_PHRASE'
+                    ? 'bg-sage'
+                    : endpointing.status === 'INCOMPLETE_CUE'
+                      ? 'bg-ochre'
+                      : 'bg-steel/60'
+                }`}
+                style={{ width: `${trpPct}%` }}
+              />
+            </div>
+            <span className="font-mono text-[10px] text-ink-subtle">
+              {endpointing.status === 'COMPLETE_SLOT_PHRASE'
+                ? 'Fast Turn (750ms)'
+                : endpointing.status === 'INCOMPLETE_CUE'
+                  ? 'Clause Hold (2200ms)'
+                  : 'Neutral (1300ms)'}
+            </span>
+          </div>
+
           {/* Collapsible N-Best Correction Diff Pill (Module 4) */}
           {lastCorrection && lastCorrection.rawTop1 && (
-            <div className="mt-2.5 pt-2 border-t border-slate-800/80">
+            <div className="mt-2.5 pt-2 border-t border-paper-border">
               <button
                 type="button"
                 onClick={() => setDiffExpanded((v) => !v)}
-                className="flex w-full items-center justify-between gap-2 text-left text-xs text-sky-300 hover:text-sky-200"
+                className="flex w-full items-center justify-between gap-2 text-left text-xs text-steel hover:text-ink transition-colors"
               >
                 <span className="font-semibold truncate">
-                  N-Best ICM Correction ({lastCorrection.correctionSource === 'GEMINI_ICM' ? 'Gemini XML' : 'Local ICM'} · Rank #{lastCorrection.selectedRank})
+                  N-Best ICM Correction (
+                  {lastCorrection.correctionSource === 'GEMINI_ICM' ? 'Gemini XML' : 'Local ICM'} ·
+                  Rank #{lastCorrection.selectedRank})
                   {lastCorrection.appliedReplacements.length > 0 &&
                     ` · ${lastCorrection.appliedReplacements.length} fixed`}
                 </span>
@@ -256,23 +351,27 @@ export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
               </button>
 
               {diffExpanded && (
-                <div className="mt-2 space-y-1.5 rounded-lg bg-slate-900 p-2.5 text-xs">
+                <div className="mt-2 space-y-1.5 rounded-lg border border-paper-border bg-paper-card p-2.5 text-xs">
                   <div>
-                    <span className="text-[10px] font-bold uppercase text-rose-400">Raw Top-1 ASR:</span>
-                    <p className="font-mono text-slate-300">{lastCorrection.rawTop1}</p>
+                    <span className="text-[10px] font-bold uppercase text-rust">
+                      Raw Top-1 ASR:
+                    </span>
+                    <p className="font-mono text-ink-muted">{lastCorrection.rawTop1}</p>
                   </div>
                   <div>
-                    <span className="text-[10px] font-bold uppercase text-emerald-400">
+                    <span className="text-[10px] font-bold uppercase text-sage">
                       Corrected (Length-Preserved={String(lastCorrection.lengthPreserved)}):
                     </span>
-                    <p className="font-mono text-white">{lastCorrection.correctedText}</p>
+                    <p className="font-mono text-ink font-medium">
+                      {lastCorrection.correctedText}
+                    </p>
                   </div>
                   {lastCorrection.appliedReplacements.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 pt-1">
                       {lastCorrection.appliedReplacements.map((rep, i) => (
                         <span
                           key={`${rep.from}-${i}`}
-                          className="rounded bg-sky-500/15 border border-sky-500/30 px-1.5 py-0.5 font-mono text-[11px] text-sky-200"
+                          className="rounded border border-steel/30 bg-steel-soft px-1.5 py-0.5 font-mono text-[11px] text-steel"
                         >
                           {rep.from} → {rep.to}
                         </span>
@@ -287,30 +386,30 @@ export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
 
         {/* Module 5: Interruptible TTS Bar */}
         <div
-          className={`mt-3 rounded-xl border p-3 transition-colors ${
+          className={`mt-3 rounded-lg border p-3 transition-colors ${
             isTtsSpeaking
-              ? 'border-amber-400/70 bg-amber-500/10'
+              ? 'border-copper/50 bg-copper-soft/70'
               : responsePlan.status === 'INTERRUPTED'
-                ? 'border-rose-500/50 bg-rose-500/10'
-                : 'border-slate-800 bg-slate-950/70'
+                ? 'border-rust/40 bg-rust-soft/70'
+                : 'border-paper-border bg-paper-well/45'
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0 flex-1">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <Volume2
                 className={`h-4 w-4 shrink-0 ${
                   isTtsSpeaking
-                    ? 'text-amber-400 animate-pulse'
+                    ? 'text-copper animate-pulse'
                     : responsePlan.status === 'INTERRUPTED'
-                      ? 'text-rose-400'
-                      : 'text-slate-400'
+                      ? 'text-rust'
+                      : 'text-ink-muted'
                 }`}
               />
               <div className="min-w-0">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-ink-muted block">
                   TTS Response Plan · {responsePlan.status}
                 </span>
-                <p className="text-xs font-medium text-slate-100 truncate sm:whitespace-normal">
+                <p className="text-xs font-medium text-ink truncate sm:whitespace-normal">
                   {responsePlan.text || 'Ready for voice log.'}
                 </p>
               </div>
@@ -319,7 +418,7 @@ export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
             <button
               type="button"
               onClick={onSimulateBargeIn}
-              className="flex items-center gap-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 active:scale-95 px-3 py-1.5 text-xs font-bold text-white shadow transition-all shrink-0"
+              className="flex items-center gap-1.5 rounded-lg border border-rust/40 bg-rust hover:bg-rust/90 active:scale-95 px-3 py-1.5 text-xs font-bold text-[#FCFBF8] shadow-sm transition-all shrink-0"
             >
               <Zap className="h-3.5 w-3.5" />
               Simulate Barge-In Interrupt
@@ -327,20 +426,20 @@ export const ListeningHeader: React.FC<ListeningHeaderProps> = ({
           </div>
         </div>
 
-        {/* Quick Text/Voice Command Injection Input for noisy testing */}
+        {/* Quick Text/Voice Command Injection Input */}
         <form onSubmit={handleManualSubmit} className="mt-3 flex gap-2">
           <input
             type="text"
             value={manualText}
             onChange={(e) => setManualText(e.target.value)}
             placeholder='Speak or type test phrase (e.g. "Change gas to 120 PSI" or "Confirm")'
-            className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+            className="flex-1 rounded-lg border border-paper-border bg-paper-card px-3 py-2 text-xs text-ink placeholder:text-ink-subtle focus:border-copper focus:outline-none"
           />
           <button
             type="submit"
-            className="flex items-center gap-1 rounded-xl bg-slate-800 border border-slate-600 hover:border-amber-400 px-3 py-2 text-xs font-bold text-white transition-colors"
+            className="flex items-center gap-1.5 rounded-lg border border-paper-border bg-paper-well hover:border-copper px-3.5 py-2 text-xs font-bold text-ink transition-colors active:scale-95"
           >
-            <Send className="h-3.5 w-3.5 text-amber-400" />
+            <Send className="h-3.5 w-3.5 text-copper" />
             Send
           </button>
         </form>

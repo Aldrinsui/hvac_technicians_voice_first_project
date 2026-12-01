@@ -69,4 +69,30 @@ describe('VayuLog App Integration & UI Controls', () => {
     expect(screen.getByText(/Research Evaluation Telemetry/i)).toBeInTheDocument();
     expect(screen.getByText(/Implemented Paper Architecture \(6 \/ 6 Active\)/i)).toBeInTheDocument();
   });
+
+  it('supports interactive slot tap-to-patch editor and vocal frame inspection', async () => {
+    render(<App />);
+
+    // Test interactive Vocal Frame button on acoustic meter
+    const vocalBtn = screen.getByRole('button', { name: /Test Vocal Frame/i });
+    fireEvent.click(vocalBtn);
+    expect(screen.getByText('INTENTIONAL SPEECH')).toBeInTheDocument();
+
+    // Open inline tap-to-patch editor on Refrigerant & PSI slot card
+    const psiCard = screen.getByRole('button', { name: /Refrigerant & PSI/i });
+    fireEvent.click(psiCard);
+
+    expect(screen.getByText(/Tap-to-Patch Slot/i)).toBeInTheDocument();
+    const incBtn = screen.getByRole('button', { name: /Increase PSI by 5/i });
+    fireEvent.click(incBtn);
+    const applyPsiBtn = screen.getByRole('button', { name: /Apply PSI Patch/i });
+    fireEvent.click(applyPsiBtn);
+
+    await waitFor(
+      () => {
+        expect(screen.getByText(/R32 · 120 PSI/i)).toBeInTheDocument();
+      },
+      { timeout: 3000 }
+    );
+  });
 });
