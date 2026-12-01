@@ -76,11 +76,27 @@ export function extractAcousticFeaturesFromBins(
   previousVocalSpectrum: Float32Array | null,
   timeDomainData?: Uint8Array | Float32Array
 ): { features: AcousticFeatures; currentVocalSpectrum: Float32Array } {
-  const binHz = sampleRate / fftSize;
   const numBins = frequencyData.length;
+  if (numBins === 0 || sampleRate <= 0 || fftSize <= 0) {
+    return {
+      features: {
+        vocalBandEnergy: 0,
+        compressorBandEnergy: 0,
+        vocalToNoiseRatio: 0,
+        spectralFlux: 0,
+        rmsEnergy: 0,
+      },
+      currentVocalSpectrum: new Float32Array(0),
+    };
+  }
+
+  const binHz = sampleRate / fftSize;
 
   const isByte = frequencyData instanceof Uint8Array;
-  const norm = (val: number): number => (isByte ? val / 255 : Math.max(0, val));
+  const norm = (val: number): number => {
+    if (!Number.isFinite(val)) return 0;
+    return isByte ? val / 255 : Math.max(0, val);
+  };
 
   const compStartBin = Math.max(1, Math.floor(50 / binHz));
   const compEndBin = Math.min(numBins - 1, Math.ceil(250 / binHz));
@@ -164,6 +180,8 @@ export class ContextualBargeInClassifier {
   private readonly historyWindow = 6;
   private suppressedNoiseCount = 0;
   private validBargeInCount = 0;
+  private freqScratch: Uint8Array<ArrayBuffer> | null = null;
+  private timeScratch: Uint8Array<ArrayBuffer> | null = null;
 
   /**
    * Evaluate live AnalyserNode frame against Dialogue Context.
@@ -175,13 +193,23 @@ export class ContextualBargeInClassifier {
     if (analyser.fftSize !== REQUIRED_FFT_SIZE) {
       analyser.fftSize = REQUIRED_FFT_SIZE;
     }
-    const freqData = new Uint8Array(analyser.frequencyBinCount);
-    const timeData = new Uint8Array(analyser.fftSize);
-    analyser.getByteFrequencyData(freqData);
-    analyser.getByteTimeDomainData(timeData);
+    if (!this.freqScratch || this.freqScratch.length !== analyser.frequencyBinCount) {
+      this.freqScratch = new Uint8Array(analyser.frequencyBinCount);
+    }
+    if (!this.timeScratch || this.timeScratch.length !== analyser.fftSize) {
+      this.timeScratch = new Uint8Array(analyser.fftSize);
+    }
+    analyser.getByteFrequencyData(this.freqScratch);
+    analyser.getByteTimeDomainData(this.timeScratch);
 
     const sampleRate = analyser.context?.sampleRate ?? 48000;
-    return this.classifyFromBuffers(freqData, sampleRate, analyser.fftSize, context, timeData);
+    return this.classifyFromBuffers(
+      this.freqScratch,
+      sampleRate,
+      analyser.fftSize,
+      context,
+      this.timeScratch
+    );
   }
 
   /**

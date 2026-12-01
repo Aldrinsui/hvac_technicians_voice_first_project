@@ -62,9 +62,20 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   language: 'en-IN',
   genderMode: 'female',
   voiceURI: null,
-  rate: 1.05,
+  rate: 1.0,
   muted: false,
 };
+
+const NATURAL_VOICE_HINTS = [
+  'natural',
+  'neural',
+  'online',
+  'google',
+  'siri',
+  'enhanced',
+  'premium',
+  'wavenet',
+];
 
 const FEMALE_VOICE_HINTS = [
   'female',
@@ -114,6 +125,17 @@ const MALE_VOICE_HINTS = [
   'google uk english male',
 ];
 
+const FATAL_ASR_ERRORS = new Set([
+  'not-allowed',
+  'service-not-allowed',
+  'audio-capture',
+  'language-not-supported',
+]);
+
+const TTS_ECHO_GUARD_MS = 300;
+const IDLE_ACOUSTIC_EMIT_INTERVAL_MS = 280;
+const ACTIVE_ACOUSTIC_EMIT_INTERVAL_MS = 75;
+
 function scoreVoiceMatch(
   voice: SpeechSynthesisVoice,
   gender: VoiceGenderMode,
@@ -131,12 +153,20 @@ function scoreVoiceMatch(
   else if (lang.endsWith('-in')) score += 25;
   else if (lang.startsWith('en-')) score += 12;
 
+  // Prefer Neural / Natural / Google / Enhanced voices over robotic compact synthesizers
+  if (NATURAL_VOICE_HINTS.some((h) => name.includes(h))) {
+    score += 65;
+  }
+  if (!voice.localService) {
+    score += 10;
+  }
+
   if (gender === 'female') {
     if (FEMALE_VOICE_HINTS.some((h) => name.includes(h))) score += 50;
-    if (MALE_VOICE_HINTS.some((h) => name.includes(h))) score -= 40;
+    if (MALE_VOICE_HINTS.some((h) => name.includes(h))) score -= 45;
   } else if (gender === 'male') {
     if (MALE_VOICE_HINTS.some((h) => name.includes(h))) score += 50;
-    if (FEMALE_VOICE_HINTS.some((h) => name.includes(h))) score -= 40;
+    if (FEMALE_VOICE_HINTS.some((h) => name.includes(h))) score -= 45;
   } else if (voice.default) {
     score += 10;
   }
@@ -151,7 +181,7 @@ export function selectSpeechVoice(
   if (voices.length === 0) {
     return {
       voice: null,
-      pitch: settings.genderMode === 'female' ? 1.14 : settings.genderMode === 'male' ? 0.9 : 1.0,
+      pitch: settings.genderMode === 'female' ? 1.04 : settings.genderMode === 'male' ? 0.94 : 1.0,
       matchedGender: false,
     };
   }
@@ -172,17 +202,73 @@ export function selectSpeechVoice(
   const hasFemaleMatch = FEMALE_VOICE_HINTS.some((h) => bestName.includes(h));
   const hasMaleMatch = MALE_VOICE_HINTS.some((h) => bestName.includes(h));
 
+  // Keep pitch gentle so neural voices never sound distorted or synthetic
   let pitch = 1.0;
   let matchedGender = true;
   if (settings.genderMode === 'female' && !hasFemaleMatch) {
-    pitch = 1.15;
+    pitch = 1.04;
     matchedGender = false;
   } else if (settings.genderMode === 'male' && !hasMaleMatch) {
-    pitch = 0.88;
+    pitch = 0.94;
     matchedGender = false;
   }
 
   return { voice: best, pitch, matchedGender };
+}
+
+/**
+ * Formats terse UI status/log strings into natural, conversational spoken prosody
+ * without altering the canonical FSM responsePlan.text shown on screen.
+ */
+export function formatTextForFluentSpeech(
+  text: string,
+  language: IndianLanguageCode = 'en-IN'
+): string {
+  let spoken = text.trim();
+  if (!spoken) return '';
+
+  // Smooth separators into natural breathing pauses
+  spoken = spoken
+    .replace(/\s*·\s*/g, ', ')
+    .replace(/\s*—\s*/g, ', ')
+    .replace(/(\d+(?:\.\d+)?)T\b/g, '$1 ton')
+    .replace(/\bR32\b/gi, 'R 32')
+    .replace(/\bR410A\b/gi, 'R 4 10 A')
+    .replace(/\bR22\b/gi, 'R 22')
+    .replace(/\bPCB\b/g, 'P C B');
+
+  if (language === 'en-IN') {
+    spoken = spoken
+      .replace(/₹\s*([\d,]+)/g, (_m, amt: string) => `${amt.replace(/,/g, '')} rupees`)
+      .replace(/\bPSI\b/g, 'P S I')
+      .replace(/\bAC\b/g, 'A C')
+      .replace(/^Logged\s+/i, 'Got it. ')
+      .replace(/\.\s*Say Change or Confirm\.?$/i, '. Would you like to change anything, or confirm?')
+      .replace(/\.\s*Say Confirm to send\.?$/i, '. Say confirm when you are ready to send.')
+      .replace(/^Updated to\s+/i, 'Updated to ');
+  } else if (language === 'hi-IN' || language === 'mr-IN') {
+    spoken = spoken.replace(/₹\s*([\d,]+)/g, (_m, amt: string) => `${amt.replace(/,/g, '')} रुपये`);
+  } else if (language === 'ta-IN') {
+    spoken = spoken.replace(/₹\s*([\d,]+)/g, (_m, amt: string) => `${amt.replace(/,/g, '')} ரூபாய்`);
+  } else if (language === 'te-IN') {
+    spoken = spoken.replace(/₹\s*([\d,]+)/g, (_m, amt: string) => `${amt.replace(/,/g, '')} రూపాయలు`);
+  } else if (language === 'kn-IN') {
+    spoken = spoken.replace(/₹\s*([\d,]+)/g, (_m, amt: string) => `${amt.replace(/,/g, '')} ರೂಪಾಯಿ`);
+  } else if (language === 'ml-IN') {
+    spoken = spoken.replace(/₹\s*([\d,]+)/g, (_m, amt: string) => `${amt.replace(/,/g, '')} രൂപ`);
+  } else if (language === 'bn-IN' || language === 'as-IN') {
+    spoken = spoken.replace(/₹\s*([\d,]+)/g, (_m, amt: string) => `${amt.replace(/,/g, '')} টাকা`);
+  } else if (language === 'gu-IN') {
+    spoken = spoken.replace(/₹\s*([\d,]+)/g, (_m, amt: string) => `${amt.replace(/,/g, '')} રૂપિયા`);
+  } else if (language === 'pa-IN') {
+    spoken = spoken.replace(/₹\s*([\d,]+)/g, (_m, amt: string) => `${amt.replace(/,/g, '')} ਰੁਪਏ`);
+  } else if (language === 'ur-IN') {
+    spoken = spoken.replace(/₹\s*([\d,]+)/g, (_m, amt: string) => `${amt.replace(/,/g, '')} روپے`);
+  } else if (language === 'or-IN') {
+    spoken = spoken.replace(/₹\s*([\d,]+)/g, (_m, amt: string) => `${amt.replace(/,/g, '')} ଟଙ୍କା`);
+  }
+
+  return spoken.replace(/\s+/g, ' ').trim();
 }
 
 export interface SpeechControllerCallbacks {
@@ -208,11 +294,23 @@ export class SpeechController {
   private micStream: MediaStream | null = null;
   private rafId: number | null = null;
   private endpointTimerId: number | null = null;
+  private restartTimerId: number | null = null;
+  private pendingSpeakTimerId: number | null = null;
+  private chromeKeepAliveId: number | null = null;
 
   private isListening = false;
   private isTtsSpeaking = false;
+  private ttsStartedAtMs = 0;
+  private activeUtteranceToken = 0;
+  private consecutiveVocalWhileSpeaking = 0;
+  private lastAcousticEmitAtMs = 0;
+  private lastEmittedQuiet = true;
+
   private latestTranscript = '';
   private latestHypotheses: NBestHypothesis[] = [];
+  private latestResultIndex = -1;
+  private endpointedResultIndices = new Set<number>();
+
   private voiceSettings: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS };
   private contextProvider: () => Omit<BargeInContext, 'isTtsSpeaking' | 'hasExpectedKeyword' | 'keywordMatched'>;
 
@@ -243,6 +341,9 @@ export class SpeechController {
     this.classifier.reset();
     this.latestTranscript = '';
     this.latestHypotheses = [];
+    this.latestResultIndex = -1;
+    this.endpointedResultIndices.clear();
+    this.consecutiveVocalWhileSpeaking = 0;
 
     // 1. Setup Web Audio API AnalyserNode (fftSize = 2048) for Module 2
     try {
@@ -257,6 +358,9 @@ export class SpeechController {
         const AudioCtx = (window.AudioContext ||
           (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext);
         this.audioContext = new AudioCtx();
+        if (this.audioContext.state === 'suspended') {
+          await this.audioContext.resume();
+        }
         const source = this.audioContext.createMediaStreamSource(this.micStream);
         this.analyser = this.audioContext.createAnalyser();
         this.analyser.fftSize = REQUIRED_FFT_SIZE;
@@ -265,6 +369,7 @@ export class SpeechController {
         this.startAcousticMonitorLoop();
       }
     } catch (err) {
+      this.cleanupAudioResources();
       const msg = err instanceof Error ? err.message : 'Microphone access denied';
       this.callbacks.onMicStateChange(false, msg);
       return;
@@ -291,22 +396,36 @@ export class SpeechController {
     rec.maxAlternatives = 5;
 
     rec.onresult = (event: SpeechRecognitionEventLike) => {
-      const result = event.results[event.results.length - 1];
+      const idx =
+        typeof event.resultIndex === 'number'
+          ? event.resultIndex
+          : event.results.length - 1;
+      const result = event.results[idx] ?? event.results[event.results.length - 1];
       if (!result) return;
+
+      // Skip if early TRP endpoint timer already committed this resultIndex
+      if (this.endpointedResultIndices.has(idx)) {
+        return;
+      }
 
       const hypotheses: NBestHypothesis[] = [];
       for (let i = 0; i < Math.min(5, result.length); i += 1) {
         const alt = result[i];
+        const cleanTranscript = alt.transcript.trim();
+        if (!cleanTranscript) continue;
         hypotheses.push({
-          transcript: alt.transcript.trim(),
+          transcript: cleanTranscript,
           confidence: alt.confidence > 0 ? alt.confidence : Math.max(0.5, 0.9 - i * 0.08),
           rank: i + 1,
         });
       }
 
       const topTranscript = hypotheses[0]?.transcript ?? '';
+      if (!topTranscript) return;
+
       this.latestTranscript = topTranscript;
       this.latestHypotheses = hypotheses;
+      this.latestResultIndex = idx;
 
       const snapshot = this.buffer.ingestFrame(topTranscript, result.isFinal);
       const endpointing = evaluateSyntacticEndpointing(topTranscript);
@@ -314,6 +433,9 @@ export class SpeechController {
 
       if (result.isFinal) {
         this.clearEndpointTimer();
+        this.endpointedResultIndices.add(idx);
+        this.latestTranscript = '';
+        this.latestHypotheses = [];
         this.buffer.reset();
         this.callbacks.onUtteranceEndpointed(hypotheses);
       } else {
@@ -323,19 +445,29 @@ export class SpeechController {
     };
 
     rec.onerror = (evt) => {
+      if (FATAL_ASR_ERRORS.has(evt.error)) {
+        const notice = `Microphone/ASR unavailable (${evt.error}). Check browser permissions.`;
+        this.stopListening(notice);
+        return;
+      }
       if (evt.error !== 'no-speech' && evt.error !== 'aborted') {
         this.callbacks.onMicStateChange(this.isListening, `ASR notice: ${evt.error}`);
       }
     };
 
     rec.onend = () => {
-      if (this.isListening && this.recognition) {
+      if (!this.isListening || !this.recognition) return;
+      this.clearRestartTimer();
+      // Debounce restart by 150ms to prevent tight error/restart storms
+      this.restartTimerId = window.setTimeout(() => {
+        if (!this.isListening || !this.recognition) return;
         try {
+          this.recognition.lang = this.voiceSettings.language || 'en-IN';
           this.recognition.start();
         } catch {
           // Ignore already-started race
         }
-      }
+      }, 150);
     };
 
     this.recognition = rec;
@@ -344,28 +476,38 @@ export class SpeechController {
       this.isListening = true;
       this.callbacks.onMicStateChange(true);
     } catch (err) {
+      this.recognition = null;
+      this.cleanupAudioResources();
       const msg = err instanceof Error ? err.message : 'Unable to start SpeechRecognition';
       this.callbacks.onMicStateChange(false, msg);
     }
   }
 
-  public stopListening(): void {
+  public stopListening(errorNotice?: string): void {
     this.isListening = false;
     this.clearEndpointTimer();
-
-    if (this.rafId !== null) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
+    this.clearRestartTimer();
 
     if (this.recognition) {
       try {
         this.recognition.onend = null;
+        this.recognition.onerror = null;
+        this.recognition.onresult = null;
         this.recognition.stop();
       } catch {
         // Ignore stop errors
       }
       this.recognition = null;
+    }
+
+    this.cleanupAudioResources();
+    this.callbacks.onMicStateChange(false, errorNotice);
+  }
+
+  private cleanupAudioResources(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
     }
 
     if (this.micStream) {
@@ -380,8 +522,6 @@ export class SpeechController {
       this.audioContext = null;
       this.analyser = null;
     }
-
-    this.callbacks.onMicStateChange(false);
   }
 
   public setVoiceSettings(next: VoiceSettings): void {
@@ -392,11 +532,11 @@ export class SpeechController {
     }
     if (prevLang !== next.language && this.isListening && this.recognition) {
       this.recognition.lang = next.language;
+      this.endpointedResultIndices.clear();
       try {
-        // Restart recognition session cleanly so Web Speech API binds the new regional locale
         this.recognition.abort();
       } catch {
-        // onend handler restarts automatically
+        // Debounced onend restarts with new locale
       }
     }
   }
@@ -407,6 +547,9 @@ export class SpeechController {
   }
 
   public speak(text: string): void {
+    this.clearPendingSpeakTimer();
+    this.clearChromeKeepAlive();
+
     if (this.voiceSettings.muted) {
       this.isTtsSpeaking = false;
       this.callbacks.onTtsStateChange(false);
@@ -415,52 +558,105 @@ export class SpeechController {
 
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       this.isTtsSpeaking = true;
+      this.ttsStartedAtMs = Date.now();
       this.callbacks.onTtsStateChange(true);
       return;
     }
 
+    const fluentText = formatTextForFluentSpeech(text, this.voiceSettings.language);
+    if (!fluentText) return;
+
+    const wasSpeaking = this.isTtsSpeaking || window.speechSynthesis.speaking;
+    this.activeUtteranceToken += 1;
+    const token = this.activeUtteranceToken;
+
     window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    const voices = window.speechSynthesis.getVoices();
-    const chosen = selectSpeechVoice(voices, this.voiceSettings);
 
-    if (chosen.voice) {
-      utterance.voice = chosen.voice;
-      utterance.lang = chosen.voice.lang || this.voiceSettings.language;
-    } else {
-      utterance.lang = this.voiceSettings.language || 'en-IN';
-    }
-    utterance.rate = this.voiceSettings.rate || 1.05;
-    utterance.pitch = chosen.pitch;
+    const dispatchSpeak = () => {
+      if (token !== this.activeUtteranceToken || this.voiceSettings.muted) return;
 
-    utterance.onstart = () => {
+      const utterance = new SpeechSynthesisUtterance(fluentText);
+      const voices = window.speechSynthesis.getVoices();
+      const chosen = selectSpeechVoice(voices, this.voiceSettings);
+
+      if (chosen.voice) {
+        utterance.voice = chosen.voice;
+        utterance.lang = chosen.voice.lang || this.voiceSettings.language;
+      } else {
+        utterance.lang = this.voiceSettings.language || 'en-IN';
+      }
+      utterance.rate = this.voiceSettings.rate || 1.0;
+      utterance.pitch = chosen.pitch;
+
+      utterance.onstart = () => {
+        if (token !== this.activeUtteranceToken) return;
+        this.isTtsSpeaking = true;
+        this.ttsStartedAtMs = performance.now();
+        this.consecutiveVocalWhileSpeaking = 0;
+        this.callbacks.onTtsStateChange(true);
+      };
+      utterance.onend = () => {
+        if (token !== this.activeUtteranceToken) return;
+        this.clearChromeKeepAlive();
+        this.isTtsSpeaking = false;
+        this.callbacks.onTtsStateChange(false);
+      };
+      utterance.onerror = () => {
+        if (token !== this.activeUtteranceToken) return;
+        this.clearChromeKeepAlive();
+        this.isTtsSpeaking = false;
+        this.callbacks.onTtsStateChange(false);
+      };
+
       this.isTtsSpeaking = true;
+      this.ttsStartedAtMs = performance.now();
+      this.consecutiveVocalWhileSpeaking = 0;
       this.callbacks.onTtsStateChange(true);
-    };
-    utterance.onend = () => {
-      this.isTtsSpeaking = false;
-      this.callbacks.onTtsStateChange(false);
-    };
-    utterance.onerror = () => {
-      this.isTtsSpeaking = false;
-      this.callbacks.onTtsStateChange(false);
+      window.speechSynthesis.speak(utterance);
+
+      // Chrome pause-bug guard for longer utterances
+      this.chromeKeepAliveId = window.setInterval(() => {
+        if (
+          typeof window !== 'undefined' &&
+          'speechSynthesis' in window &&
+          window.speechSynthesis.speaking &&
+          !window.speechSynthesis.paused
+        ) {
+          window.speechSynthesis.pause();
+          window.speechSynthesis.resume();
+        } else {
+          this.clearChromeKeepAlive();
+        }
+      }, 9000);
     };
 
-    this.isTtsSpeaking = true;
-    this.callbacks.onTtsStateChange(true);
-    window.speechSynthesis.speak(utterance);
+    // Micro-delay after cancel() avoids Chrome/Safari dropping back-to-back speak() calls
+    if (wasSpeaking) {
+      this.pendingSpeakTimerId = window.setTimeout(dispatchSpeak, 30);
+    } else {
+      dispatchSpeak();
+    }
   }
 
   /**
    * Module 5 Speech-Over-Synthesis Priority Preemption:
    * Immediately aborts active SpeechSynthesis output.
+   * When `silent = true`, cancels hardware audio without emitting `onTtsStateChange(false)`
+   * so the dialogue engine marks the response plan `INTERRUPTED` cleanly.
    */
-  public cancelTts(): void {
+  public cancelTts(silent = false): void {
+    this.activeUtteranceToken += 1;
+    this.clearPendingSpeakTimer();
+    this.clearChromeKeepAlive();
+
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
     this.isTtsSpeaking = false;
-    this.callbacks.onTtsStateChange(false);
+    this.consecutiveVocalWhileSpeaking = 0;
+    if (!silent) {
+      this.callbacks.onTtsStateChange(false);
+    }
   }
 
   private startAcousticMonitorLoop(): void {
@@ -469,7 +665,7 @@ export class SpeechController {
     const tick = (now: number) => {
       if (!this.isListening || !this.analyser) return;
 
-      if (now - lastSampleTime >= 75) {
+      if (now - lastSampleTime >= ACTIVE_ACOUSTIC_EMIT_INTERVAL_MS) {
         lastSampleTime = now;
         const baseCtx = this.contextProvider();
         const kw = detectExpectedBargeInKeyword(this.latestTranscript);
@@ -480,11 +676,47 @@ export class SpeechController {
           keywordMatched: kw.keywordMatched,
         };
 
-        const decision = this.classifier.classifyFromAnalyser(this.analyser, context);
-        if (decision.isIntentionalBargeIn && this.isTtsSpeaking) {
-          this.cancelTts();
+        let decision = this.classifier.classifyFromAnalyser(this.analyser, context);
+
+        // Acoustic Echo Guard: prevent TTS speaker playback from interrupting itself
+        if (this.isTtsSpeaking && decision.isIntentionalBargeIn) {
+          const msSinceTtsStart = now - this.ttsStartedAtMs;
+          const isEchoWindow = msSinceTtsStart < TTS_ECHO_GUARD_MS;
+          this.consecutiveVocalWhileSpeaking += 1;
+          const confirmedHumanInterrupt =
+            kw.hasExpectedKeyword ||
+            (this.consecutiveVocalWhileSpeaking >= 2 && decision.features.vocalBandEnergy >= 0.12);
+
+          if (isEchoWindow || !confirmedHumanInterrupt) {
+            decision = {
+              ...decision,
+              isIntentionalBargeIn: false,
+              reason: isEchoWindow
+                ? 'TTS onset echo-guard active'
+                : 'Awaiting second vocal syllable to confirm barge-in over TTS',
+            };
+          }
+        } else {
+          this.consecutiveVocalWhileSpeaking = 0;
         }
-        this.callbacks.onAcousticDecision(decision);
+
+        if (decision.isIntentionalBargeIn && this.isTtsSpeaking) {
+          // Cancel hardware TTS silently first so App transitions plan to INTERRUPTED cleanly
+          this.cancelTts(true);
+        }
+
+        const isQuiet =
+          !decision.isIntentionalBargeIn && decision.features.rmsEnergy < 0.04;
+        const shouldEmitUi =
+          !isQuiet ||
+          !this.lastEmittedQuiet ||
+          now - this.lastAcousticEmitAtMs >= IDLE_ACOUSTIC_EMIT_INTERVAL_MS;
+
+        if (shouldEmitUi) {
+          this.lastAcousticEmitAtMs = now;
+          this.lastEmittedQuiet = isQuiet;
+          this.callbacks.onAcousticDecision(decision);
+        }
       }
 
       this.rafId = requestAnimationFrame(tick);
@@ -497,6 +729,9 @@ export class SpeechController {
     this.clearEndpointTimer();
     this.endpointTimerId = window.setTimeout(() => {
       if (this.latestHypotheses.length > 0 && this.latestTranscript.trim().length > 0) {
+        if (this.latestResultIndex >= 0) {
+          this.endpointedResultIndices.add(this.latestResultIndex);
+        }
         const hyps = [...this.latestHypotheses];
         this.latestTranscript = '';
         this.latestHypotheses = [];
@@ -510,6 +745,27 @@ export class SpeechController {
     if (this.endpointTimerId !== null) {
       window.clearTimeout(this.endpointTimerId);
       this.endpointTimerId = null;
+    }
+  }
+
+  private clearRestartTimer(): void {
+    if (this.restartTimerId !== null) {
+      window.clearTimeout(this.restartTimerId);
+      this.restartTimerId = null;
+    }
+  }
+
+  private clearPendingSpeakTimer(): void {
+    if (this.pendingSpeakTimerId !== null) {
+      window.clearTimeout(this.pendingSpeakTimerId);
+      this.pendingSpeakTimerId = null;
+    }
+  }
+
+  private clearChromeKeepAlive(): void {
+    if (this.chromeKeepAliveId !== null) {
+      window.clearInterval(this.chromeKeepAliveId);
+      this.chromeKeepAliveId = null;
     }
   }
 }

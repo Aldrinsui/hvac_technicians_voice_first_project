@@ -308,7 +308,7 @@ export function App() {
             const preempted = handleIntentionalBargeInPreemption(
               current,
               decision,
-              () => speechControllerRef.current?.cancelTts()
+              () => speechControllerRef.current?.cancelTts(true)
             );
             setEngineState(preempted);
             engineStateRef.current = preempted;
@@ -437,7 +437,7 @@ export function App() {
     const preempted = handleIntentionalBargeInPreemption(
       engineStateRef.current,
       decision,
-      () => speechControllerRef.current?.cancelTts(),
+      () => speechControllerRef.current?.cancelTts(true),
       startMs
     );
     setEngineState(preempted);
