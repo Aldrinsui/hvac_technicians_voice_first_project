@@ -36,9 +36,32 @@ export interface StableJobCardState {
   serviceChargeInr: number | null;
   paymentMode: PaymentMode | null;
   warrantyFlag: boolean;
+  modelNumber?: string | null;
+  serialNumber?: string | null;
   confidence: Record<SlotName, number>;
   lastPatchedSlots: SlotName[];
   updatedAt: number;
+}
+
+export type CustomLexiconCategory = 'part' | 'distributor' | 'charge' | 'unit';
+
+export interface CustomLexiconEntry {
+  id: string;
+  from: string;
+  to: string;
+  category: CustomLexiconCategory;
+  createdAt: number;
+}
+
+export interface NameplateParseResult {
+  brand: string | null;
+  modelNumber: string | null;
+  serialNumber: string | null;
+  tonnage: string | null;
+  acType: string | null;
+  refrigerant: string | null;
+  rawText: string;
+  source: 'GEMINI_VISION' | 'BROWSER_OCR' | 'TEXT_PARSER';
 }
 
 export type ResponsePlanStatus = 'IDLE' | 'SPEAKING' | 'INTERRUPTED' | 'COMPLETED';

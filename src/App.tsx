@@ -6,6 +6,7 @@ import {
   type SimulationPreset,
 } from './data/testPresets';
 import {
+  detectIndianLanguageFromText,
   getIndianLanguageProfile,
   INDIAN_LANGUAGES,
   type IndianLanguageCode,
@@ -22,10 +23,12 @@ import {
   appendTelemetryEvent,
   commitJobCardSideEffects,
   loadCompletedJobs,
+  loadCustomLexicon,
   loadInventory,
   loadTelemetry,
   loadWarrantyQueue,
   resetAllLocalStores,
+  saveCustomLexicon,
   saveInventory,
   saveTelemetry,
   saveWarrantyQueue,
@@ -34,9 +37,12 @@ import type {
   AsrCorrectionResult,
   BargeInDecision,
   CompletedJobCard,
+  CustomLexiconEntry,
   EndpointingDecision,
   IncrementalBufferSnapshot,
+  NameplateParseResult,
   NBestHypothesis,
+  SlotName,
   TelemetryState,
   VanInventoryItem,
   WarrantyClaim,
@@ -56,7 +62,9 @@ import { evaluateSyntacticEndpointing } from './voice/turnTaking';
 import { AcousticBargeInMeter } from './components/AcousticBargeInMeter';
 import { InteractiveFieldBg } from './components/InteractiveFieldBg';
 import { JobCardView } from './components/JobCardView';
+import { LexiconModal } from './components/LexiconModal';
 import { ListeningHeader } from './components/ListeningHeader';
+import { NameplateOcrModal } from './components/NameplateOcrModal';
 import { PresetSimulatorBar } from './components/PresetSimulatorBar';
 import { TelemetryDrawer } from './components/TelemetryDrawer';
 import { VanInventoryDrawer } from './components/VanInventoryDrawer';
@@ -129,8 +137,18 @@ export function App() {
 
   const [isInventoryOpen, setIsInventoryOpen] = useState(false);
   const [isTelemetryOpen, setIsTelemetryOpen] = useState(false);
+  const [isLexiconOpen, setIsLexiconOpen] = useState(false);
+  const [isOcrOpen, setIsOcrOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [detectedLangNotice, setDetectedLangNotice] = useState<string | null>(null);
+  const [customLexicon, setCustomLexicon] = useState<CustomLexiconEntry[]>(() =>
+    loadCustomLexicon()
+  );
+  const customLexiconRef = useRef<CustomLexiconEntry[]>(customLexicon);
+  customLexiconRef.current = customLexicon;
   const [voiceSettings, setVoiceSettings] = useState<VoiceSettings>(() => loadVoiceSettings());
+  const voiceSettingsRef = useRef<VoiceSettings>(voiceSettings);
+  voiceSettingsRef.current = voiceSettings;
   const voiceLanguageRef = useRef<IndianLanguageCode>(voiceSettings.language);
   voiceLanguageRef.current = voiceSettings.language;
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>(() =>
@@ -193,12 +211,42 @@ export function App() {
       hypotheses: NBestHypothesis[],
       asrConfidence: number,
       baseEngineOverride?: DialogueEngineState,
-      groundTruth?: SimulationPreset['groundTruth']
+      groundTruth?: SimulationPreset['groundTruth'],
+      options?: { allowAutoLanguageSwitch?: boolean }
     ) => {
       const currentEngine = baseEngineOverride ?? engineStateRef.current;
+      const allowSwitch = options?.allowAutoLanguageSwitch ?? true;
 
-      // Module 4: N-Best Generative / ICM Dictionary Correction
-      const correction = await correctAsrNBest(hypotheses);
+      // Automatic Indian Language Detection (native script or code-mixed cues)
+      const topRawText = hypotheses[0]?.transcript ?? '';
+      let activeLanguage = voiceLanguageRef.current;
+      if (voiceSettingsRef.current.autoDetectLanguage && topRawText) {
+        const detected = detectIndianLanguageFromText(topRawText);
+        if (detected) {
+          const detectedProfile = getIndianLanguageProfile(detected.code);
+          if (allowSwitch && detected.code !== activeLanguage) {
+            activeLanguage = detected.code;
+            voiceLanguageRef.current = detected.code;
+            setVoiceSettings((prev) => ({
+              ...prev,
+              language: detected.code,
+              voiceURI: null,
+            }));
+            setDetectedLangNotice(
+              `Auto-switched to ${detectedProfile.nativeName} (${detectedProfile.code}) · ${detected.reason}`
+            );
+          } else {
+            setDetectedLangNotice(
+              `Detected ${detectedProfile.name} (${detected.reason})`
+            );
+          }
+        }
+      }
+
+      // Module 4: N-Best Generative / ICM Dictionary Correction + Technician-Adaptive Lexicon
+      const correction = await correctAsrNBest(hypotheses, {
+        customLexicon: customLexiconRef.current,
+      });
       setLastCorrection(correction);
 
       // Module 6: Slot Extraction & Intent Classification
@@ -213,7 +261,7 @@ export function App() {
         currentEngine,
         extraction,
         asrConfidence,
-        voiceLanguageRef.current
+        activeLanguage
       );
       setEngineState(outcome.state);
       engineStateRef.current = outcome.state;
@@ -632,7 +680,8 @@ export function App() {
         preset.hypotheses,
         preset.asrConfidence,
         baseEngine,
-        preset.groundTruth
+        preset.groundTruth,
+        { allowAutoLanguageSwitch: false }
       );
       setIsRunningPreset(false);
     },
@@ -684,6 +733,7 @@ export function App() {
     setAcousticDecision(INITIAL_BARGE_IN_DECISION);
     setLastCorrection(null);
     setActivePresetId(null);
+    setDetectedLangNotice(null);
   }, []);
 
   const handleSimulateBargeIn = useCallback(
@@ -693,7 +743,106 @@ export function App() {
 
   const handleOpenInventory = useCallback(() => setIsInventoryOpen(true), []);
   const handleOpenTelemetry = useCallback(() => setIsTelemetryOpen(true), []);
+  const handleOpenLexicon = useCallback(() => setIsLexiconOpen(true), []);
+  const handleOpenOcr = useCallback(() => setIsOcrOpen(true), []);
   const handleToggleShortcuts = useCallback(() => setShortcutsOpen((v) => !v), []);
+
+  const handleAddLexiconEntry = useCallback(
+    (entry: Omit<CustomLexiconEntry, 'id' | 'createdAt'>) => {
+      setCustomLexicon((prev) => {
+        const next: CustomLexiconEntry[] = [
+          {
+            ...entry,
+            id: `lex_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            createdAt: Date.now(),
+          },
+          ...prev,
+        ];
+        saveCustomLexicon(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleDeleteLexiconEntry = useCallback((id: string) => {
+    setCustomLexicon((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      saveCustomLexicon(next);
+      return next;
+    });
+  }, []);
+
+  const handleApplyNameplate = useCallback((parsed: NameplateParseResult) => {
+    const cur = engineStateRef.current;
+    const prevCard = cur.stableJobCardState;
+    const patchedSlots: SlotName[] = [];
+    const nextConf = { ...prevCard.confidence };
+    const nextCard = { ...prevCard, confidence: nextConf };
+
+    if (parsed.brand) {
+      nextCard.brand = parsed.brand;
+      nextConf.brand = 0.98;
+      patchedSlots.push('brand');
+    }
+    if (parsed.tonnage) {
+      nextCard.tonnage = parsed.tonnage;
+      nextConf.tonnage = 0.98;
+      patchedSlots.push('tonnage');
+    }
+    if (parsed.acType) {
+      nextCard.acType = parsed.acType;
+      nextConf.acType = 0.96;
+      patchedSlots.push('acType');
+    }
+    if (parsed.refrigerant) {
+      nextCard.refrigerant = parsed.refrigerant;
+      nextConf.refrigerant = 0.98;
+      patchedSlots.push('refrigerant');
+    }
+    if (parsed.modelNumber) {
+      nextCard.modelNumber = parsed.modelNumber;
+    }
+    if (parsed.serialNumber) {
+      nextCard.serialNumber = parsed.serialNumber;
+    }
+    nextCard.lastPatchedSlots = patchedSlots;
+    nextCard.updatedAt = Date.now();
+
+    const summary = [
+      parsed.brand,
+      parsed.tonnage,
+      parsed.modelNumber ? `model ${parsed.modelNumber}` : null,
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const ttsMsg = `Nameplate scanned: ${summary || 'unit sticker updated'}.`;
+
+    const nextEngine: DialogueEngineState = {
+      ...cur,
+      stableJobCardState: nextCard,
+      instantaneousResponsePlan: {
+        utteranceId: `utt_ocr_${Date.now()}`,
+        text: ttsMsg,
+        isInterruptible: true,
+        status: 'SPEAKING',
+        startedAt: Date.now(),
+        interruptedAt: null,
+      },
+    };
+    setEngineState(nextEngine);
+    engineStateRef.current = nextEngine;
+    speechControllerRef.current?.speak(ttsMsg);
+
+    setTelemetry((prev) =>
+      appendTelemetryEvent(
+        prev,
+        'Module 6 OCR',
+        `Nameplate parsed (${parsed.source}): ${[parsed.brand, parsed.modelNumber, parsed.serialNumber].filter(Boolean).join(' · ')}`,
+        'success'
+      )
+    );
+  }, []);
 
   const handleSubmitManualUtterance = useCallback(
     (txt: string) => {
@@ -731,6 +880,8 @@ export function App() {
         if (isTypingTarget && target) target.blur();
         setIsInventoryOpen(false);
         setIsTelemetryOpen(false);
+        setIsLexiconOpen(false);
+        setIsOcrOpen(false);
         setShortcutsOpen(false);
         setReceiptModalData({ completedJob: null, deductedItems: [], warrantyClaim: null });
         return;
@@ -749,6 +900,12 @@ export function App() {
           const nextLang = INDIAN_LANGUAGES[(idx + 1) % INDIAN_LANGUAGES.length].code;
           return { ...prev, language: nextLang, voiceURI: null };
         });
+      } else if (key === 'k') {
+        e.preventDefault();
+        setIsLexiconOpen((v) => !v);
+      } else if (key === 'o') {
+        e.preventDefault();
+        setIsOcrOpen((v) => !v);
       } else if (key === 'b') {
         e.preventDefault();
         handleSimulateBargeIn();
@@ -829,6 +986,7 @@ export function App() {
           responsePlan={engineState.instantaneousResponsePlan}
           voiceSettings={voiceSettings}
           availableVoices={availableVoices}
+          detectedLangNotice={detectedLangNotice}
           shortcutsOpen={shortcutsOpen}
           onToggleShortcuts={handleToggleShortcuts}
           onUpdateVoiceSettings={handleUpdateVoiceSettings}
@@ -837,10 +995,12 @@ export function App() {
           onSimulateBargeIn={handleSimulateBargeIn}
           onOpenInventory={handleOpenInventory}
           onOpenTelemetry={handleOpenTelemetry}
+          onOpenLexicon={handleOpenLexicon}
           onSubmitManualUtterance={handleSubmitManualUtterance}
           onResetTurn={handleResetTurn}
           inventoryLowCount={inventoryLowCount}
           warrantyCount={warrantyQueue.length}
+          customLexiconCount={customLexicon.length}
         />
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
@@ -852,6 +1012,7 @@ export function App() {
               onConfirmAndSend={handleConfirmAndSend}
               onCancelBill={handleCancelBill}
               onPatchSlot={handleSubmitManualUtterance}
+              onOpenNameplateOcr={handleOpenOcr}
             />
           </div>
 
@@ -917,6 +1078,20 @@ export function App() {
         open={isTelemetryOpen}
         telemetry={telemetry}
         onClose={() => setIsTelemetryOpen(false)}
+      />
+
+      <LexiconModal
+        open={isLexiconOpen}
+        entries={customLexicon}
+        onClose={() => setIsLexiconOpen(false)}
+        onAddEntry={handleAddLexiconEntry}
+        onDeleteEntry={handleDeleteLexiconEntry}
+      />
+
+      <NameplateOcrModal
+        open={isOcrOpen}
+        onClose={() => setIsOcrOpen(false)}
+        onApplyNameplate={handleApplyNameplate}
       />
     </div>
   );

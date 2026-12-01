@@ -1,4 +1,4 @@
-import type { AsrCorrectionResult, NBestHypothesis } from '../types/dialogue';
+import type { AsrCorrectionResult, CustomLexiconEntry, NBestHypothesis } from '../types/dialogue';
 import { normalizeIndianDigits, normalizeIndianRegionalText } from '../data/indianLanguages';
 
 /**
@@ -87,13 +87,29 @@ const HVAC_DOMAIN_LEXICON = [
 /**
  * Build Ma et al. (2023) XML N-Best prompt paired with Shankar et al. (2024) ICM examples.
  */
-export function buildNBestIcmPrompt(hypotheses: NBestHypothesis[]): string {
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function buildNBestIcmPrompt(
+  hypotheses: NBestHypothesis[],
+  customLexicon: CustomLexiconEntry[] = []
+): string {
   const sorted = sortHypotheses(hypotheses).slice(0, 5);
   const xmlLines: string[] = [];
   for (let i = 0; i < 5; i += 1) {
     const text = sorted[i]?.transcript ?? '';
     xmlLines.push(`<hypothesis${i + 1}>${text}</hypothesis${i + 1}>`);
   }
+
+  const customHints =
+    customLexicon.length > 0
+      ? [
+          '',
+          'Technician-Adaptive Shorthand Lexicon:',
+          ...customLexicon.slice(0, 12).map((e) => `- "${e.from}" -> "${e.to}" (${e.category})`),
+        ]
+      : [];
 
   return [
     'You are an Indian HVAC service voice-log ASR error corrector.',
@@ -112,6 +128,7 @@ export function buildNBestIcmPrompt(hypotheses: NBestHypothesis[]): string {
     'Example 2 (Hinglish):',
     '<hypothesis1>voltass dedh ton inverter R four ten A 125 PSI PCB relay change kiya haan</hypothesis1>',
     'Corrected: Voltas 1.5 Ton inverter R410A 125 PSI PCB Relay change kiya Confirm',
+    ...customHints,
     '',
     'Input Hypotheses:',
     ...xmlLines,
@@ -127,14 +144,40 @@ export function sortHypotheses(hypotheses: NBestHypothesis[]): NBestHypothesis[]
 }
 
 /**
- * Apply deterministic phonetic + ICM dictionary normalization to a single string.
+ * Apply technician-adaptive custom lexicon + deterministic phonetic/ICM dictionary normalization.
  */
-export function applyPhoneticDictionary(text: string): {
+export function applyPhoneticDictionary(
+  text: string,
+  customLexicon: CustomLexiconEntry[] = []
+): {
   normalized: string;
   replacements: Array<{ from: string; to: string }>;
 } {
   let current = normalizeIndianRegionalText(text);
   const replacements: Array<{ from: string; to: string }> = [];
+
+  if (customLexicon.length > 0) {
+    const sortedCustom = [...customLexicon]
+      .filter((e) => e.from.trim().length > 0 && e.to.trim().length > 0)
+      .sort((a, b) => b.from.trim().length - a.from.trim().length);
+
+    for (const entry of sortedCustom) {
+      const fromTrim = entry.from.trim();
+      const escaped = escapeRegExp(fromTrim);
+      const isAsciiWord = /^[a-z0-9\s._-]+$/i.test(fromTrim);
+      const pattern = isAsciiWord
+        ? new RegExp(`\\b${escaped}\\b`, 'gi')
+        : new RegExp(`(?:^|\\s)${escaped}(?=$|\\s|[.,!?])`, 'g');
+
+      const match = current.match(pattern);
+      if (match) {
+        replacements.push({ from: fromTrim, to: entry.to.trim() });
+        current = current.replace(pattern, (seg) =>
+          seg.startsWith(' ') ? ` ${entry.to.trim()}` : entry.to.trim()
+        );
+      }
+    }
+  }
 
   for (const rule of PHONETIC_ICM_DICTIONARY) {
     const match = current.match(rule.pattern);
@@ -199,8 +242,9 @@ export function isLengthAndNumberPreserved(source: string, candidate: string): b
  */
 export async function correctAsrNBest(
   hypotheses: NBestHypothesis[],
-  options?: { apiKey?: string; forceLocal?: boolean }
+  options?: { apiKey?: string; forceLocal?: boolean; customLexicon?: CustomLexiconEntry[] }
 ): Promise<AsrCorrectionResult> {
+  const customLexicon = options?.customLexicon ?? [];
   const sorted = sortHypotheses(hypotheses);
   if (sorted.length === 0) {
     return {
@@ -210,16 +254,16 @@ export async function correctAsrNBest(
       correctionSource: 'LOCAL_DICTIONARY_ICM',
       appliedReplacements: [],
       lengthPreserved: true,
-      xmlPromptPreview: buildNBestIcmPrompt([]),
+      xmlPromptPreview: buildNBestIcmPrompt([], customLexicon),
     };
   }
 
   const rawTop1 = sorted[0].transcript;
-  const xmlPromptPreview = buildNBestIcmPrompt(sorted);
+  const xmlPromptPreview = buildNBestIcmPrompt(sorted, customLexicon);
 
-  // Evaluate deterministic dictionary across all N-best hypotheses first
+  // Evaluate deterministic dictionary + technician lexicon across all N-best hypotheses first
   const candidates = sorted.map((hyp, idx) => {
-    const { normalized, replacements } = applyPhoneticDictionary(hyp.transcript);
+    const { normalized, replacements } = applyPhoneticDictionary(hyp.transcript, customLexicon);
     const domainScore = scoreHvacDomainMatch(normalized, hyp.confidence);
     return {
       hyp,

@@ -164,4 +164,52 @@ describe('VayuLog App Integration & UI Controls', () => {
       { timeout: 3000 }
     );
   });
+
+  it('supports Auto-Language Detection, Technician-Adaptive Lexicon, and Nameplate OCR in UI', async () => {
+    render(<App />);
+
+    // 1. Auto-Language Detection switches mid-session from en-IN to Tamil when Tamil is spoken/typed
+    const input = screen.getByPlaceholderText(/Speak or type test phrase/i);
+    fireEvent.change(input, {
+      target: { value: 'எல்ஜி 1.5 டன் ஆர்32 115 பிஎஸ்ஐ' },
+    });
+    fireEvent.submit(input.closest('form')!);
+
+    await waitFor(
+      () => {
+        expect(screen.getByText(/Auto-switched to தமிழ் \(ta-IN\)/i)).toBeInTheDocument();
+      },
+      { timeout: 3000 }
+    );
+
+    // 2. Technician-Adaptive Lexicon custom shorthand
+    const lexBtn = screen.getByRole('button', { name: /Open Adaptive Lexicon/i });
+    fireEvent.click(lexBtn);
+    expect(screen.getByText(/Technician-Adaptive Lexicon/i)).toBeInTheDocument();
+
+    const kappuShortcut = screen.getByRole('button', { name: /kappu → Outdoor Capacitor/i });
+    fireEvent.click(kappuShortcut);
+    fireEvent.click(screen.getByRole('button', { name: /Close Adaptive Lexicon/i }));
+
+    fireEvent.change(input, { target: { value: 'kappu 1800 UPI' } });
+    fireEvent.submit(input.closest('form')!);
+
+    await waitFor(
+      () => {
+        expect(screen.getByText('Outdoor Capacitor')).toBeInTheDocument();
+      },
+      { timeout: 3000 }
+    );
+
+    // 3. Live Nameplate & Serial OCR populates JobCardView
+    const scanBtn = screen.getByRole('button', { name: /Scan AC Nameplate Sticker/i });
+    fireEvent.click(scanBtn);
+    expect(screen.getByText(/AC Nameplate & Serial OCR/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Voltas 1\.5T Inverter/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Apply to Job Card & Warranty/i }));
+
+    expect(screen.getByText('183V-CZT3')).toBeInTheDocument();
+    expect(screen.getByText('VLT2509R328841')).toBeInTheDocument();
+  });
 });

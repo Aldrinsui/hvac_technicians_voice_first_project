@@ -52,6 +52,7 @@ export type VoiceGenderMode = 'auto' | 'female' | 'male';
 
 export interface VoiceSettings {
   language: IndianLanguageCode;
+  autoDetectLanguage: boolean;
   genderMode: VoiceGenderMode;
   voiceURI: string | null;
   rate: number;
@@ -60,6 +61,7 @@ export interface VoiceSettings {
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   language: 'en-IN',
+  autoDetectLanguage: true,
   genderMode: 'female',
   voiceURI: null,
   rate: 1.0,

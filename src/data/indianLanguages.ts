@@ -454,3 +454,117 @@ export function getLocalizedSlotLabel(
 ): string {
   return SLOT_LOCALIZED_LABELS[language]?.[slot] ?? SLOT_LOCALIZED_LABELS['en-IN'][slot];
 }
+
+export interface DetectedLanguageResult {
+  code: IndianLanguageCode;
+  confidence: number;
+  scriptType: 'NATIVE' | 'ROMANIZED';
+  reason: string;
+}
+
+const ROMANIZED_LANGUAGE_CUES: Array<{
+  code: IndianLanguageCode;
+  pattern: RegExp;
+  label: string;
+}> = [
+  {
+    code: 'ta-IN',
+    pattern: /\b(?:onnara|onnara[i]?|pannanga|pannen|maathinen|maathu|aama|illai|venam|venaam|kapasitar|rendayiram|aayiram|ettu\s+nooru|anju\s+nooru|anuppu)\b/gi,
+    label: 'Tamil code-mix',
+  },
+  {
+    code: 'hi-IN',
+    pattern: /\b(?:dedh|kiya|kardiya|kar\s+diya|hogaya|ho\s+gaya|haan|nahi|badlo|bhejo|ruko|hazaar|atharah|pandrah|barah\s+sau|paanch\s+sau)\b/gi,
+    label: 'Hindi code-mix',
+  },
+  {
+    code: 'te-IN',
+    pattern: /\b(?:cheppandi|chesanu|avunu|ledu|vaddu|marchu|oka\s+ton)\b/gi,
+    label: 'Telugu code-mix',
+  },
+  {
+    code: 'kn-IN',
+    pattern: /\b(?:howdu|maadi|illa|beda|badalisi|ondhu)\b/gi,
+    label: 'Kannada code-mix',
+  },
+  {
+    code: 'ml-IN',
+    pattern: /\b(?:athe|cheythu|venda|maattuka|onnu)\b/gi,
+    label: 'Malayalam code-mix',
+  },
+];
+
+/**
+ * Automatically detects the technician's spoken or typed Indian language from either
+ * native Unicode scripts (all 12 regional scripts) or romanized code-mixed cues.
+ * Returns null for neutral English so en-IN remains stable without jitter.
+ */
+export function detectIndianLanguageFromText(text: string): DetectedLanguageResult | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+
+  // 1. Native Unicode Script Detection (highest precision)
+  if (/[\u0B80-\u0BFF]/.test(trimmed)) {
+    return { code: 'ta-IN', confidence: 0.98, scriptType: 'NATIVE', reason: 'Tamil script detected' };
+  }
+  if (/[\u0C00-\u0C7F]/.test(trimmed)) {
+    return { code: 'te-IN', confidence: 0.98, scriptType: 'NATIVE', reason: 'Telugu script detected' };
+  }
+  if (/[\u0C80-\u0CFF]/.test(trimmed)) {
+    return { code: 'kn-IN', confidence: 0.98, scriptType: 'NATIVE', reason: 'Kannada script detected' };
+  }
+  if (/[\u0D00-\u0D7F]/.test(trimmed)) {
+    return { code: 'ml-IN', confidence: 0.98, scriptType: 'NATIVE', reason: 'Malayalam script detected' };
+  }
+  if (/[\u0A80-\u0AFF]/.test(trimmed)) {
+    return { code: 'gu-IN', confidence: 0.98, scriptType: 'NATIVE', reason: 'Gujarati script detected' };
+  }
+  if (/[\u0A00-\u0A7F]/.test(trimmed)) {
+    return { code: 'pa-IN', confidence: 0.98, scriptType: 'NATIVE', reason: 'Gurmukhi (Punjabi) script detected' };
+  }
+  if (/[\u0B00-\u0B7F]/.test(trimmed)) {
+    return { code: 'or-IN', confidence: 0.98, scriptType: 'NATIVE', reason: 'Odia script detected' };
+  }
+  if (/[\u0600-\u06FF]/.test(trimmed)) {
+    return { code: 'ur-IN', confidence: 0.98, scriptType: 'NATIVE', reason: 'Urdu script detected' };
+  }
+  if (/[\u0980-\u09FF]/.test(trimmed)) {
+    const isAssamese = /[ৰৱ]|সলাওক|নহয়|হ’ল|হয়\b/.test(trimmed);
+    return {
+      code: isAssamese ? 'as-IN' : 'bn-IN',
+      confidence: 0.96,
+      scriptType: 'NATIVE',
+      reason: isAssamese ? 'Assamese script detected' : 'Bengali script detected',
+    };
+  }
+  if (/[\u0900-\u097F]/.test(trimmed)) {
+    const isMarathi = /होय|नको|रोख|बदला|सर्व्हिस|आहे|पावती|नोंदवले/.test(trimmed);
+    return {
+      code: isMarathi ? 'mr-IN' : 'hi-IN',
+      confidence: 0.96,
+      scriptType: 'NATIVE',
+      reason: isMarathi ? 'Marathi (Devanagari) markers detected' : 'Hindi (Devanagari) script detected',
+    };
+  }
+
+  // 2. Romanized code-mixed regional cue scoring
+  let best: { code: IndianLanguageCode; hits: number; label: string } | null = null;
+  for (const rule of ROMANIZED_LANGUAGE_CUES) {
+    const matches = trimmed.match(rule.pattern);
+    const hits = matches?.length ?? 0;
+    if (hits > 0 && (!best || hits > best.hits)) {
+      best = { code: rule.code, hits, label: rule.label };
+    }
+  }
+
+  if (best) {
+    return {
+      code: best.code,
+      confidence: Math.min(0.92, 0.72 + best.hits * 0.08),
+      scriptType: 'ROMANIZED',
+      reason: `${best.label} (${best.hits} cue${best.hits > 1 ? 's' : ''})`,
+    };
+  }
+
+  return null;
+}

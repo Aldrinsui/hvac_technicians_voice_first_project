@@ -1,5 +1,6 @@
 import type {
   CompletedJobCard,
+  CustomLexiconEntry,
   StableJobCardState,
   TelemetryEvent,
   TelemetryState,
@@ -12,6 +13,7 @@ const STORAGE_KEYS = {
   WARRANTY: 'vayulog_warranty_queue_v1',
   JOB_CARDS: 'vayulog_completed_jobs_v1',
   TELEMETRY: 'vayulog_research_telemetry_v1',
+  LEXICON: 'vayulog_custom_lexicon_v1',
 } as const;
 
 export const DEFAULT_VAN_INVENTORY: VanInventoryItem[] = [
@@ -141,6 +143,14 @@ export function saveTelemetry(telemetry: TelemetryState): void {
   safeWriteJson(STORAGE_KEYS.TELEMETRY, telemetry);
 }
 
+export function loadCustomLexicon(): CustomLexiconEntry[] {
+  return safeReadJson<CustomLexiconEntry[]>(STORAGE_KEYS.LEXICON, []);
+}
+
+export function saveCustomLexicon(entries: CustomLexiconEntry[]): void {
+  safeWriteJson(STORAGE_KEYS.LEXICON, entries);
+}
+
 export function generateWhatsAppReceiptText(jobCard: StableJobCardState, jobId: string): string {
   const dateStr = new Date().toLocaleString('en-IN', {
     dateStyle: 'medium',
@@ -149,6 +159,10 @@ export function generateWhatsAppReceiptText(jobCard: StableJobCardState, jobId: 
   const unitTitle = [jobCard.brand ?? 'AC', jobCard.tonnage ?? '', jobCard.acType ?? 'Service']
     .filter(Boolean)
     .join(' ');
+  const nameplateLine =
+    jobCard.modelNumber || jobCard.serialNumber
+      ? `Model/Serial: ${[jobCard.modelNumber, jobCard.serialNumber ? `S/N ${jobCard.serialNumber}` : ''].filter(Boolean).join(' · ')}`
+      : null;
   const gasLine = jobCard.refrigerant || jobCard.pressurePsi
     ? `${jobCard.refrigerant ?? 'Refrigerant'} @ ${jobCard.pressurePsi ?? '--'} PSI`
     : 'Checked (Normal)';
@@ -166,6 +180,7 @@ export function generateWhatsAppReceiptText(jobCard: StableJobCardState, jobId: 
     `Date: ${dateStr}`,
     `--------------------------------`,
     `Unit: ${unitTitle}`,
+    ...(nameplateLine ? [nameplateLine] : []),
     `Gas & Pressure: ${gasLine}`,
     `Part Replaced: ${partLine}`,
     `Warranty: ${warrantyLine}`,
@@ -217,7 +232,15 @@ export function commitJobCardSideEffects(
       jobCardId: jobId,
       brand: jobCard.brand ?? 'OEM',
       partReplaced: jobCard.partReplaced,
-      acModelInfo: [jobCard.tonnage, jobCard.acType].filter(Boolean).join(' ') || 'Split AC',
+      acModelInfo:
+        [
+          jobCard.tonnage,
+          jobCard.acType,
+          jobCard.modelNumber ? `Model ${jobCard.modelNumber}` : null,
+          jobCard.serialNumber ? `S/N ${jobCard.serialNumber}` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ') || 'Split AC',
       claimStatus: 'QUEUED',
       createdAt: Date.now(),
     };

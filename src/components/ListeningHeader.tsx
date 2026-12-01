@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Activity,
+  BookOpen,
   ChevronDown,
   ChevronUp,
   Globe,
@@ -12,6 +13,7 @@ import {
   RotateCcw,
   Send,
   SlidersHorizontal,
+  Sparkles,
   Volume2,
   VolumeX,
   Zap,
@@ -40,6 +42,7 @@ interface ListeningHeaderProps {
   responsePlan: InstantaneousResponsePlan;
   voiceSettings: VoiceSettings;
   availableVoices: SpeechSynthesisVoice[];
+  detectedLangNotice: string | null;
   shortcutsOpen: boolean;
   onToggleShortcuts: () => void;
   onUpdateVoiceSettings: (next: Partial<VoiceSettings>) => void;
@@ -48,10 +51,12 @@ interface ListeningHeaderProps {
   onSimulateBargeIn: () => void;
   onOpenInventory: () => void;
   onOpenTelemetry: () => void;
+  onOpenLexicon: () => void;
   onSubmitManualUtterance: (text: string) => void;
   onResetTurn: () => void;
   inventoryLowCount: number;
   warrantyCount: number;
+  customLexiconCount: number;
 }
 
 const PHASE_STYLES: Record<DialoguePhase, { label: string; badge: string; step: number }> = {
@@ -98,12 +103,13 @@ const SHORTCUT_ITEMS = [
   { key: 'B', desc: 'Simulate Barge-In Interrupt' },
   { key: 'C', desc: 'Confirm & Send Receipt' },
   { key: 'N', desc: 'Test Compressor Spike' },
-  { key: '1–4', desc: 'Run Preset Scenarios 1–4' },
+  { key: 'K', desc: 'Open Adaptive Lexicon' },
+  { key: 'O', desc: 'Scan AC Nameplate OCR' },
   { key: 'V', desc: 'Open Van Stock & Claims' },
   { key: 'T', desc: 'Open Research Telemetry' },
   { key: 'R', desc: 'Reset Current Job Card' },
+  { key: '1–4', desc: 'Run Preset Scenarios 1–4' },
   { key: '?', desc: 'Toggle Shortcuts Help' },
-  { key: 'Esc', desc: 'Close Drawers / Blur Input' },
 ];
 
 const FEATURED_LANG_CODES: IndianLanguageCode[] = [
@@ -127,6 +133,7 @@ const ListeningHeaderInner: React.FC<ListeningHeaderProps> = ({
   responsePlan,
   voiceSettings,
   availableVoices,
+  detectedLangNotice,
   shortcutsOpen,
   onToggleShortcuts,
   onUpdateVoiceSettings,
@@ -135,10 +142,12 @@ const ListeningHeaderInner: React.FC<ListeningHeaderProps> = ({
   onSimulateBargeIn,
   onOpenInventory,
   onOpenTelemetry,
+  onOpenLexicon,
   onSubmitManualUtterance,
   onResetTurn,
   inventoryLowCount,
   warrantyCount,
+  customLexiconCount,
 }) => {
   const [diffExpanded, setDiffExpanded] = useState(false);
   const [voicePanelOpen, setVoicePanelOpen] = useState(false);
@@ -222,6 +231,24 @@ const ListeningHeaderInner: React.FC<ListeningHeaderProps> = ({
         </nav>
 
         <div className="flex items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={onOpenLexicon}
+            className="relative flex items-center gap-1.5 rounded-lg border border-paper-border bg-paper-card hover:bg-paper-well px-2.5 sm:px-3 py-2 text-xs font-semibold text-ink transition-colors"
+            aria-label="Open Adaptive Lexicon"
+          >
+            <BookOpen className="h-4 w-4 text-sage" />
+            <span className="hidden sm:inline">Lexicon</span>
+            <kbd className="hidden lg:inline-block rounded border border-paper-border bg-paper-well px-1 font-mono text-[9px] text-ink-subtle">
+              K
+            </kbd>
+            {customLexiconCount > 0 && (
+              <span className="ml-0.5 rounded-full bg-sage px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#FCFBF8]">
+                {customLexiconCount}
+              </span>
+            )}
+          </button>
+
           <button
             type="button"
             onClick={onOpenInventory}
@@ -382,25 +409,51 @@ const ListeningHeaderInner: React.FC<ListeningHeaderProps> = ({
               </kbd>
             </div>
 
-            <select
-              value={voiceSettings.language}
-              onChange={(e) =>
-                onUpdateVoiceSettings({
-                  language: e.target.value as IndianLanguageCode,
-                  voiceURI: null,
-                })
-              }
-              aria-label="Select Indian Voice Language"
-              className="rounded-md border border-paper-border bg-paper-card px-2 py-1 text-xs font-semibold text-ink focus:border-copper focus:outline-none"
-            >
-              {INDIAN_LANGUAGES.map((lang) => (
-                <option key={lang.code} value={lang.code}>
-                  {lang.nativeName} · {lang.name} ({lang.code})
-                  {lang.isPrimary ? ' ★ Primary' : ''}
-                </option>
-              ))}
-            </select>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateVoiceSettings({
+                    autoDetectLanguage: !voiceSettings.autoDetectLanguage,
+                  })
+                }
+                className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-bold transition-colors ${
+                  voiceSettings.autoDetectLanguage
+                    ? 'border-sage/40 bg-sage-soft text-sage'
+                    : 'border-paper-border bg-paper-card text-ink-muted'
+                }`}
+                aria-label="Toggle Automatic Language Detection"
+              >
+                <Sparkles className="h-3 w-3" />
+                Auto-Detect {voiceSettings.autoDetectLanguage ? 'ON' : 'OFF'}
+              </button>
+
+              <select
+                value={voiceSettings.language}
+                onChange={(e) =>
+                  onUpdateVoiceSettings({
+                    language: e.target.value as IndianLanguageCode,
+                    voiceURI: null,
+                  })
+                }
+                aria-label="Select Indian Voice Language"
+                className="rounded-md border border-paper-border bg-paper-card px-2 py-1 text-xs font-semibold text-ink focus:border-copper focus:outline-none"
+              >
+                {INDIAN_LANGUAGES.map((lang) => (
+                  <option key={lang.code} value={lang.code}>
+                    {lang.nativeName} · {lang.name} ({lang.code})
+                    {lang.isPrimary ? ' ★ Primary' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
+
+          {detectedLangNotice && (
+            <div className="mb-2 rounded border border-steel/30 bg-steel-soft/75 px-2.5 py-1 text-[11px] font-medium text-steel">
+              {detectedLangNotice}
+            </div>
+          )}
 
           <div className="flex flex-wrap gap-1.5">
             {FEATURED_LANG_CODES.map((code) => {

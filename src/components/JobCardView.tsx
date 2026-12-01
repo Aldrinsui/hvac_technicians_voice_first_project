@@ -7,6 +7,7 @@ import {
   IndianRupee,
   Minus,
   Plus,
+  ScanLine,
   ShieldCheck,
   Smartphone,
   Wind,
@@ -22,6 +23,7 @@ interface JobCardViewProps {
   onConfirmAndSend: () => void;
   onCancelBill: () => void;
   onPatchSlot?: (utterance: string) => void;
+  onOpenNameplateOcr?: () => void;
 }
 
 type EditorSlotKey =
@@ -69,6 +71,7 @@ const JobCardViewInner: React.FC<JobCardViewProps> = ({
   onConfirmAndSend,
   onCancelBill,
   onPatchSlot,
+  onOpenNameplateOcr,
 }) => {
   const [activeEditor, setActiveEditor] = useState<EditorSlotKey | null>(null);
   const [draftBrand, setDraftBrand] = useState(jobCard.brand ?? 'LG');
@@ -205,7 +208,22 @@ const JobCardViewInner: React.FC<JobCardViewProps> = ({
           </h2>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenNameplateOcr && (
+            <button
+              type="button"
+              onClick={onOpenNameplateOcr}
+              title="Scan AC Nameplate Sticker (Shortcut: O)"
+              aria-label="Scan AC Nameplate Sticker"
+              className="inline-flex items-center gap-1 rounded-md border border-steel/35 bg-steel-soft hover:bg-steel/15 px-2 py-0.5 text-[11px] font-bold text-steel transition-colors"
+            >
+              <ScanLine className="h-3 w-3" />
+              Scan Sticker
+              <kbd className="hidden lg:inline-block rounded border border-steel/25 bg-paper-card px-1 font-mono text-[9px]">
+                O
+              </kbd>
+            </button>
+          )}
           <span className="rounded-md border border-paper-border bg-paper-well px-2 py-0.5 font-mono text-[10px] font-semibold text-ink-muted">
             Required: {requiredCount}/3
           </span>
@@ -216,6 +234,22 @@ const JobCardViewInner: React.FC<JobCardViewProps> = ({
           )}
         </div>
       </div>
+
+      {(jobCard.modelNumber || jobCard.serialNumber) && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-steel/30 bg-steel-soft/50 px-3 py-1.5 font-mono text-[11px] text-ink">
+          <ScanLine className="h-3.5 w-3.5 text-steel shrink-0" />
+          {jobCard.modelNumber && (
+            <span>
+              Model: <strong className="text-steel">{jobCard.modelNumber}</strong>
+            </span>
+          )}
+          {jobCard.serialNumber && (
+            <span>
+              S/N: <strong className="text-copper">{jobCard.serialNumber}</strong>
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Required readiness progress bar */}
       <div className="mb-3 h-1.5 w-full rounded-full bg-paper-well overflow-hidden">
