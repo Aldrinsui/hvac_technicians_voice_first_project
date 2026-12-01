@@ -2,13 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from '../src/App';
 
+function openFieldLab() {
+  const labBtn = screen.getByRole('button', { name: /Toggle Field Lab and Diagnostics/i });
+  fireEvent.click(labBtn);
+}
+
 describe('VayuLog App Integration & UI Controls', () => {
-  it('renders outdoor high-contrast interface and runs Preset 1 -> Preset 3 Barge-In -> Confirm cleanly', async () => {
+  it('renders minimalist main view by default and runs Preset 1 -> Preset 3 Barge-In -> Confirm inside Field Lab', async () => {
     render(<App />);
 
     expect(screen.getByText('VayuLog')).toBeInTheDocument();
+    expect(screen.getByText('Job Card')).toBeInTheDocument();
+    // Noisy FFT spectrum & presets stay hidden until Field Lab is opened
+    expect(screen.queryByText(/Contextual Acoustic Barge-In Classifier/i)).not.toBeInTheDocument();
+
+    openFieldLab();
     expect(screen.getByText(/Contextual Acoustic Barge-In Classifier/i)).toBeInTheDocument();
-    expect(screen.getByText(/Stable Job-Card State/i)).toBeInTheDocument();
 
     // Run Preset 1 (Clean Tanglish)
     const preset1Btn = screen.getByRole('button', { name: /1\. Clean Tanglish/i });
@@ -39,6 +48,7 @@ describe('VayuLog App Integration & UI Controls', () => {
 
   it('logs suppressed noise event when compressor spike is injected', () => {
     render(<App />);
+    openFieldLab();
 
     const spikeBtn = screen.getByRole('button', { name: /Test Compressor Spike/i });
     fireEvent.click(spikeBtn);
@@ -49,6 +59,7 @@ describe('VayuLog App Integration & UI Controls', () => {
 
   it('triggers Conservative Intervention Policy on Preset 4 and opens Telemetry Drawer', async () => {
     render(<App />);
+    openFieldLab();
 
     const preset4Btn = screen.getByRole('button', { name: /4\. Final Commit Guard/i });
     fireEvent.click(preset4Btn);
@@ -72,6 +83,7 @@ describe('VayuLog App Integration & UI Controls', () => {
 
   it('supports interactive slot tap-to-patch editor and vocal frame inspection', async () => {
     render(<App />);
+    openFieldLab();
 
     // Test interactive Vocal Frame button on acoustic meter
     const vocalBtn = screen.getByRole('button', { name: /Test Vocal Frame/i });
@@ -96,10 +108,11 @@ describe('VayuLog App Integration & UI Controls', () => {
     );
   });
 
-  it('supports Female/Male voice profile selection and keyboard shortcuts', () => {
+  it('supports Female/Male voice profile, LLM Engine settings, and keyboard shortcuts', () => {
     render(<App />);
+    openFieldLab();
 
-    // Voice gender switcher & voice settings panel
+    // Voice gender switcher & Voice & LLM settings panel
     const maleBtn = screen.getByRole('button', { name: 'Male' });
     fireEvent.click(maleBtn);
     const voiceCfgBtn = screen.getByRole('button', { name: /Configure Voice & Speed/i });
@@ -129,18 +142,14 @@ describe('VayuLog App Integration & UI Controls', () => {
   it('supports Indian regional languages for both receiving ASR scripts and speaking localized TTS', async () => {
     render(<App />);
 
-    // Default is Primary en-IN
-    expect(screen.getByText('Primary')).toBeInTheDocument();
-
-    // Switch to Tamil (ta-IN) via dropdown
-    const langSelect = screen.getByLabelText(/Select Indian Voice Language/i);
+    // Switch to Tamil (ta-IN) via compact dropdown
+    const langSelect = screen.getByLabelText(/Select Indian Voice Language/i) as HTMLSelectElement;
+    expect(langSelect.value).toBe('en-IN');
     fireEvent.change(langSelect, { target: { value: 'ta-IN' } });
-
-    expect(screen.getByText(/Regional Secondary/i)).toBeInTheDocument();
-    expect(screen.getByText(/STANDBY · ta-IN/i)).toBeInTheDocument();
+    expect(langSelect.value).toBe('ta-IN');
 
     // Send Tamil script utterance with native/mixed terms
-    const input = screen.getByPlaceholderText(/Speak or type test phrase/i);
+    const input = screen.getByPlaceholderText(/Talk naturally or log a job/i);
     fireEvent.change(input, {
       target: { value: 'எல்ஜி 1.5 டன் ஸ்ப்ளிட் ஏசி ஆர்32 115 பிஎஸ்ஐ கெப்பாசிட்டர் 1800 ஜிபே' },
     });
@@ -175,7 +184,7 @@ describe('VayuLog App Integration & UI Controls', () => {
     render(<App />);
 
     // 1. Auto-Language Detection switches mid-session from en-IN to Tamil when Tamil is spoken/typed
-    const input = screen.getByPlaceholderText(/Speak or type test phrase/i);
+    const input = screen.getByPlaceholderText(/Talk naturally or log a job/i);
     fireEvent.change(input, {
       target: { value: 'எல்ஜி 1.5 டன் ஆர்32 115 பிஎஸ்ஐ' },
     });
@@ -234,7 +243,7 @@ describe('VayuLog App Integration & UI Controls', () => {
   it('handles casual Tamil greeting naturally without forcing form interrogation and renders conversation thread', async () => {
     render(<App />);
 
-    const input = screen.getByPlaceholderText(/Speak or type test phrase/i);
+    const input = screen.getByPlaceholderText(/Talk naturally or log a job/i);
     fireEvent.change(input, { target: { value: 'எப்படி இருக்கீங்க' } });
     fireEvent.submit(input.closest('form')!);
 

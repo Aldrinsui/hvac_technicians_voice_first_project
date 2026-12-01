@@ -161,6 +161,7 @@ export function App() {
   const [isLexiconOpen, setIsLexiconOpen] = useState(false);
   const [isOcrOpen, setIsOcrOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [fieldLabOpen, setFieldLabOpen] = useState(false);
   const [detectedLangNotice, setDetectedLangNotice] = useState<string | null>(null);
   const [customLexicon, setCustomLexicon] = useState<CustomLexiconEntry[]>(() =>
     loadCustomLexicon()
@@ -1291,7 +1292,7 @@ export function App() {
         decision={acousticDecision}
       />
 
-      <main className="relative z-10 mx-auto max-w-5xl px-3.5 sm:px-5 pt-4 space-y-4">
+      <main className="relative z-10 mx-auto max-w-4xl px-3.5 sm:px-5 pt-4 space-y-4">
         <ListeningHeader
           isListening={isListening}
           micNotice={micNotice}
@@ -1335,40 +1336,54 @@ export function App() {
           customLexiconCount={customLexicon.length}
         />
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          <div className="lg:col-span-7">
-            <JobCardView
-              jobCard={engineState.stableJobCardState}
-              phase={engineState.phase}
-              needsDisambiguation={engineState.needsDisambiguation}
-              onConfirmAndSend={handleConfirmAndSend}
-              onCancelBill={handleCancelBill}
-              onPatchSlot={handleSubmitManualUtterance}
-              onOpenNameplateOcr={handleOpenOcr}
-            />
-          </div>
-
-          <div className="lg:col-span-5">
-            <AcousticBargeInMeter
-              decision={acousticDecision}
-              suppressedNoiseCount={telemetry.suppressedNoiseEvents}
-              validBargeInCount={telemetry.validBargeIns}
-              dspTelemetry={dspTelemetry}
-              isCalibratingSite={isCalibratingSite}
-              onInjectCompressorNoise={handleInjectCompressorNoise}
-              onTestVocalSpeech={handleTestVocalSpeech}
-              onCalibrateSiteNoise={handleCalibrateSiteNoise}
-            />
-          </div>
-        </div>
-
-        <PresetSimulatorBar
-          activePresetId={activePresetId}
-          isRunningPreset={isRunningPreset}
-          needsMissingAmountFollowUp={needsMissingAmountFollowUp}
-          onRunPreset={handleRunPresetSafe}
-          onCompleteMissingAmount={handleCompleteMissingAmount}
+        <JobCardView
+          jobCard={engineState.stableJobCardState}
+          phase={engineState.phase}
+          needsDisambiguation={engineState.needsDisambiguation}
+          onConfirmAndSend={handleConfirmAndSend}
+          onCancelBill={handleCancelBill}
+          onPatchSlot={handleSubmitManualUtterance}
+          onOpenNameplateOcr={handleOpenOcr}
         />
+
+        {/* Quiet Collapsible Field Lab (Simulators & Acoustic Diagnostics tucked away from main view) */}
+        <div className="pt-1">
+          <button
+            type="button"
+            onClick={() => setFieldLabOpen((v) => !v)}
+            aria-expanded={fieldLabOpen}
+            aria-label="Toggle Field Lab and Diagnostics"
+            className="w-full flex items-center justify-between rounded-xl border border-paper-border bg-paper-card/70 hover:bg-paper-well/60 px-4 py-2 text-xs font-semibold text-ink-muted hover:text-ink transition-colors"
+          >
+            <span>Field Lab · Acoustic Diagnostics &amp; Simulation Presets</span>
+            <span className="font-mono text-[11px] text-copper">
+              {fieldLabOpen ? 'Hide' : 'Open'}
+            </span>
+          </button>
+
+          {fieldLabOpen && (
+            <div className="mt-3 space-y-4">
+              <PresetSimulatorBar
+                activePresetId={activePresetId}
+                isRunningPreset={isRunningPreset}
+                needsMissingAmountFollowUp={needsMissingAmountFollowUp}
+                onRunPreset={handleRunPresetSafe}
+                onCompleteMissingAmount={handleCompleteMissingAmount}
+              />
+
+              <AcousticBargeInMeter
+                decision={acousticDecision}
+                suppressedNoiseCount={telemetry.suppressedNoiseEvents}
+                validBargeInCount={telemetry.validBargeIns}
+                dspTelemetry={dspTelemetry}
+                isCalibratingSite={isCalibratingSite}
+                onInjectCompressorNoise={handleInjectCompressorNoise}
+                onTestVocalSpeech={handleTestVocalSpeech}
+                onCalibrateSiteNoise={handleCalibrateSiteNoise}
+              />
+            </div>
+          )}
+        </div>
       </main>
 
       <WhatsAppReceiptModal

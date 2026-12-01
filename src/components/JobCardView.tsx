@@ -43,11 +43,7 @@ const PAYMENT_OPTIONS = ['UPI', 'Cash', 'Card'];
 
 function ConfidencePill({ value }: { value: number }) {
   if (!value || value <= 0) {
-    return (
-      <span className="rounded border border-paper-border bg-paper-well px-1.5 py-0.5 font-mono text-[10px] text-ink-subtle">
-        --
-      </span>
-    );
+    return null;
   }
   const pct = Math.round(value * 100);
   const style =
@@ -119,9 +115,8 @@ const JobCardViewInner: React.FC<JobCardViewProps> = ({
       key: 'unit',
       title: 'Brand & Tonnage',
       icon: Wind,
-      value:
-        [jobCard.brand, jobCard.tonnage].filter(Boolean).join(' · ') || 'Waiting for unit...',
-      sub: jobCard.acType ?? 'Split / Inverter / Window',
+      value: [jobCard.brand, jobCard.tonnage].filter(Boolean).join(' · ') || '—',
+      sub: jobCard.acType ?? '',
       conf: Math.max(jobCard.confidence.brand || 0, jobCard.confidence.tonnage || 0),
       patched: isPatched(['brand', 'tonnage', 'acType']),
       filled: Boolean(jobCard.brand),
@@ -133,8 +128,8 @@ const JobCardViewInner: React.FC<JobCardViewProps> = ({
       value:
         jobCard.pressurePsi !== null
           ? `${jobCard.refrigerant ?? 'Gas'} · ${jobCard.pressurePsi} PSI`
-          : jobCard.refrigerant ?? 'Waiting for PSI...',
-      sub: jobCard.pressurePsi !== null ? 'Manifold reading logged' : 'Required slot',
+          : jobCard.refrigerant ?? '—',
+      sub: '',
       conf: Math.max(jobCard.confidence.refrigerant || 0, jobCard.confidence.pressurePsi || 0),
       patched: isPatched(['refrigerant', 'pressurePsi']),
       filled: jobCard.pressurePsi !== null,
@@ -143,8 +138,8 @@ const JobCardViewInner: React.FC<JobCardViewProps> = ({
       key: 'part',
       title: 'Part Replaced',
       icon: Wrench,
-      value: jobCard.partReplaced ?? 'No part logged',
-      sub: jobCard.partReplaced ? 'Auto-deducts from van stock' : 'Optional spare part',
+      value: jobCard.partReplaced ?? '—',
+      sub: jobCard.partReplaced ? 'Auto-deducts van stock' : '',
       conf: jobCard.confidence.partReplaced || 0,
       patched: isPatched(['partReplaced']),
       filled: Boolean(jobCard.partReplaced),
@@ -156,8 +151,8 @@ const JobCardViewInner: React.FC<JobCardViewProps> = ({
       value:
         jobCard.serviceChargeInr !== null
           ? `₹${jobCard.serviceChargeInr.toLocaleString('en-IN')}`
-          : 'Waiting for ₹ amount...',
-      sub: jobCard.serviceChargeInr !== null ? 'Customer billable amount' : 'Required slot',
+          : '—',
+      sub: '',
       conf: jobCard.confidence.serviceChargeInr || 0,
       patched: isPatched(['serviceChargeInr']),
       filled: jobCard.serviceChargeInr !== null,
@@ -166,21 +161,21 @@ const JobCardViewInner: React.FC<JobCardViewProps> = ({
       key: 'payment',
       title: 'Payment Mode',
       icon: Smartphone,
-      value: jobCard.paymentMode ?? 'Pending',
-      sub: jobCard.paymentMode === 'UPI' ? 'GPay / PhonePe / UPI' : 'Collection channel',
+      value: jobCard.paymentMode ?? '—',
+      sub: '',
       conf: jobCard.confidence.paymentMode || 0,
       patched: isPatched(['paymentMode']),
       filled: Boolean(jobCard.paymentMode),
     },
     {
       key: 'warranty',
-      title: 'Warranty Status',
+      title: 'Warranty',
       icon: ShieldCheck,
-      value: jobCard.warrantyFlag ? 'Claim Queued' : 'Standard Service',
+      value: jobCard.warrantyFlag ? 'Claim Queued' : 'Standard',
       sub:
         jobCard.warrantyFlag && jobCard.partReplaced
-          ? `${jobCard.brand ?? 'OEM'} distributor claim`
-          : 'No OEM claim flagged',
+          ? `${jobCard.brand ?? 'OEM'} claim`
+          : '',
       conf: jobCard.confidence.warrantyFlag || 0,
       patched: isPatched(['warrantyFlag']),
       filled: jobCard.warrantyFlag,
@@ -204,7 +199,7 @@ const JobCardViewInner: React.FC<JobCardViewProps> = ({
         <div className="flex items-center gap-2">
           <ClipboardList className="h-4 w-4 text-sage" />
           <h2 className="text-xs font-bold uppercase tracking-wider text-ink">
-            Stable Job-Card State (Decoupled Store · Shah)
+            Job Card
           </h2>
         </div>
 
@@ -302,7 +297,7 @@ const JobCardViewInner: React.FC<JobCardViewProps> = ({
               >
                 {card.value}
               </p>
-              <p className="mt-0.5 text-[11px] text-ink-muted truncate">{card.sub}</p>
+              {card.sub && <p className="mt-0.5 text-[11px] text-ink-muted truncate">{card.sub}</p>}
             </button>
           );
         })}
