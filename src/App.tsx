@@ -12,7 +12,13 @@ import {
   type IndianLanguageCode,
 } from './data/indianLanguages';
 import { correctAsrNBest } from './nlp/asrErrorCorrection';
-import { generateConversationalReplyWithGemini } from './nlp/conversationalResponder';
+import {
+  LLM_PROVIDER_PRESETS,
+  loadLlmConfig,
+  runLlmConversationalTurn,
+  saveLlmConfig,
+  testLlmConnection,
+} from './nlp/llmEngine';
 import { computeSlotFillingF1, extractSlotsWithFallback } from './nlp/slotExtractor';
 import {
   createInitialDialogueEngineState,
@@ -48,6 +54,7 @@ import type {
   CustomLexiconEntry,
   EndpointingDecision,
   IncrementalBufferSnapshot,
+  LlmEngineConfig,
   NameplateParseResult,
   NBestHypothesis,
   OfflineSyncRecord,
@@ -163,6 +170,11 @@ export function App() {
   const [voiceSettings, setVoiceSettings] = useState<VoiceSettings>(() => loadVoiceSettings());
   const voiceSettingsRef = useRef<VoiceSettings>(voiceSettings);
   voiceSettingsRef.current = voiceSettings;
+  const [llmConfig, setLlmConfig] = useState<LlmEngineConfig>(() => loadLlmConfig());
+  const llmConfigRef = useRef<LlmEngineConfig>(llmConfig);
+  llmConfigRef.current = llmConfig;
+  const [llmStatusNotice, setLlmStatusNotice] = useState<string | null>(null);
+  const [isTestingLlm, setIsTestingLlm] = useState(false);
   const voiceLanguageRef = useRef<IndianLanguageCode>(voiceSettings.language);
   voiceLanguageRef.current = voiceSettings.language;
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>(() =>
@@ -284,8 +296,14 @@ export function App() {
       }
 
       // Module 4: N-Best Generative / ICM Dictionary Correction + Technician-Adaptive Lexicon
+      const activeGeminiKey =
+        llmConfigRef.current.provider === 'gemini' && llmConfigRef.current.apiKey.trim()
+          ? llmConfigRef.current.apiKey.trim()
+          : undefined;
+
       const correction = await correctAsrNBest(hypotheses, {
         customLexicon: customLexiconRef.current,
+        apiKey: activeGeminiKey,
       });
       setLastCorrection(correction);
 
@@ -293,18 +311,20 @@ export function App() {
       const extraction = await extractSlotsWithFallback(
         correction.correctedText,
         asrConfidence,
-        currentEngine.phase
+        currentEngine.phase,
+        { apiKey: activeGeminiKey }
       );
 
-      // Optional Gemini conversational response when user chats / asks questions without logging slots
+      // Optional live LLM Brain (Ollama / Gemini / Groq / OpenAI-compatible) for natural human dialogue
       const extractedSlotCount = Object.keys(extraction.slots).length;
       const isConversationalTurn =
         currentEngine.phase !== 'FINAL_COMMIT' &&
         extractedSlotCount === 0 &&
         (extraction.detectedIntent === 'NONE' || extraction.detectedIntent === 'AMBIGUOUS');
 
-      const geminiConversationalReply = isConversationalTurn
-        ? await generateConversationalReplyWithGemini({
+      const llmResult = isConversationalTurn
+        ? await runLlmConversationalTurn({
+            config: llmConfigRef.current,
             utteranceText: topRawText || correction.correctedText,
             language: activeLanguage,
             phase: currentEngine.phase,
@@ -312,6 +332,10 @@ export function App() {
             history: conversationTurnsRef.current,
           })
         : null;
+
+      if (llmResult) {
+        setLlmStatusNotice(`${llmResult.modelUsed} · ${llmResult.latencyMs} ms`);
+      }
 
       // Module 5: 4-Phase FSM Transition (natural conversational follow-through + localized TTS)
       const outcome = processTurnInDialogueEngine(
@@ -322,7 +346,7 @@ export function App() {
         {
           utteranceText: topRawText || correction.correctedText,
           history: conversationTurnsRef.current,
-          assistantReplyOverride: geminiConversationalReply,
+          assistantReplyOverride: llmResult?.reply ?? null,
         }
       );
       setEngineState(outcome.state);
@@ -608,6 +632,37 @@ export function App() {
         }
       }
     );
+  }, []);
+
+  const handleUpdateLlmConfig = useCallback((patch: Partial<LlmEngineConfig>) => {
+    setLlmConfig((prev) => {
+      let next: LlmEngineConfig = { ...prev, ...patch };
+      if (patch.provider && patch.provider !== prev.provider) {
+        const preset = LLM_PROVIDER_PRESETS[patch.provider];
+        next = {
+          ...next,
+          provider: patch.provider,
+          baseUrl: patch.baseUrl ?? preset.baseUrl,
+          model: patch.model ?? preset.defaultModel,
+        };
+      }
+      saveLlmConfig(next);
+      llmConfigRef.current = next;
+      setLlmStatusNotice(null);
+      return next;
+    });
+  }, []);
+
+  const handleTestLlm = useCallback(() => {
+    setIsTestingLlm(true);
+    setLlmStatusNotice('Testing LLM engine...');
+    void testLlmConnection(llmConfigRef.current, voiceLanguageRef.current).then((res) => {
+      setIsTestingLlm(false);
+      setLlmStatusNotice(res.message);
+      if (res.ok && res.sampleReply) {
+        speechControllerRef.current?.speak(res.sampleReply);
+      }
+    });
   }, []);
 
   const handleTogglePocketMode = useCallback(() => {
@@ -1247,6 +1302,9 @@ export function App() {
           conversationTurns={conversationTurns}
           responsePlan={engineState.instantaneousResponsePlan}
           voiceSettings={voiceSettings}
+          llmConfig={llmConfig}
+          llmStatusNotice={llmStatusNotice}
+          isTestingLlm={isTestingLlm}
           availableVoices={availableVoices}
           detectedLangNotice={detectedLangNotice}
           asrAdapterLabel={asrAdapterLabel}
@@ -1259,6 +1317,8 @@ export function App() {
           shortcutsOpen={shortcutsOpen}
           onToggleShortcuts={handleToggleShortcuts}
           onUpdateVoiceSettings={handleUpdateVoiceSettings}
+          onUpdateLlmConfig={handleUpdateLlmConfig}
+          onTestLlm={handleTestLlm}
           onTestVoice={handleTestVoice}
           onClearTtsCache={handleClearTtsCache}
           onTogglePocketMode={handleTogglePocketMode}

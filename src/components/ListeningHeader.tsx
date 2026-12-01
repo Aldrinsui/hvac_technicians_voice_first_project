@@ -27,6 +27,7 @@ import {
   INDIAN_LANGUAGES,
   type IndianLanguageCode,
 } from '../data/indianLanguages';
+import { getEnvDefaultLlmConfig, LLM_PROVIDER_PRESETS } from '../nlp/llmEngine';
 import type {
   AsrCorrectionResult,
   ConversationTurn,
@@ -34,6 +35,8 @@ import type {
   EndpointingDecision,
   IncrementalBufferSnapshot,
   InstantaneousResponsePlan,
+  LlmEngineConfig,
+  LlmProvider,
 } from '../types/dialogue';
 import type {
   AsrProviderMode,
@@ -52,6 +55,9 @@ interface ListeningHeaderProps {
   conversationTurns?: ConversationTurn[];
   responsePlan: InstantaneousResponsePlan;
   voiceSettings: VoiceSettings;
+  llmConfig?: LlmEngineConfig;
+  llmStatusNotice?: string | null;
+  isTestingLlm?: boolean;
   availableVoices: SpeechSynthesisVoice[];
   detectedLangNotice: string | null;
   asrAdapterLabel?: string | null;
@@ -64,6 +70,8 @@ interface ListeningHeaderProps {
   shortcutsOpen: boolean;
   onToggleShortcuts: () => void;
   onUpdateVoiceSettings: (next: Partial<VoiceSettings>) => void;
+  onUpdateLlmConfig?: (next: Partial<LlmEngineConfig>) => void;
+  onTestLlm?: () => void;
   onTestVoice: () => void;
   onClearTtsCache?: () => void;
   onTogglePocketMode?: () => void;
@@ -154,6 +162,9 @@ const ListeningHeaderInner: React.FC<ListeningHeaderProps> = ({
   conversationTurns = [],
   responsePlan,
   voiceSettings,
+  llmConfig,
+  llmStatusNotice,
+  isTestingLlm = false,
   availableVoices,
   detectedLangNotice,
   asrAdapterLabel,
@@ -166,6 +177,8 @@ const ListeningHeaderInner: React.FC<ListeningHeaderProps> = ({
   shortcutsOpen,
   onToggleShortcuts,
   onUpdateVoiceSettings,
+  onUpdateLlmConfig,
+  onTestLlm,
   onTestVoice,
   onClearTtsCache,
   onTogglePocketMode,
@@ -184,6 +197,7 @@ const ListeningHeaderInner: React.FC<ListeningHeaderProps> = ({
   const [diffExpanded, setDiffExpanded] = useState(false);
   const [voicePanelOpen, setVoicePanelOpen] = useState(false);
   const [manualText, setManualText] = useState('');
+  const activeLlmConfig = llmConfig ?? getEnvDefaultLlmConfig();
 
   const phaseStyle = PHASE_STYLES[phase];
   const isTtsSpeaking = responsePlan.status === 'SPEAKING';
@@ -839,7 +853,12 @@ const ListeningHeaderInner: React.FC<ListeningHeaderProps> = ({
                 title="Select specific OS voice & speed"
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Voice</span>
+                <span className="hidden sm:inline">
+                  Voice &amp; LLM
+                  {activeLlmConfig.provider !== 'smart_local'
+                    ? ` (${activeLlmConfig.provider})`
+                    : ''}
+                </span>
               </button>
 
               <button
@@ -993,6 +1012,105 @@ const ListeningHeaderInner: React.FC<ListeningHeaderProps> = ({
                   />
                 </div>
               </div>
+
+              {/* Conversational LLM Brain Engine (Ollama / Gemini / Groq / OpenAI-Compat / Local) */}
+              {onUpdateLlmConfig && (
+                <div className="rounded-lg border border-paper-border bg-paper-card p-2.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5 text-sage" />
+                      <span className="font-mono text-[10px] font-bold uppercase text-sage">
+                        Dialogue LLM Brain Engine
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {llmStatusNotice && (
+                        <span className="font-mono text-[10px] text-steel truncate max-w-[16rem]">
+                          {llmStatusNotice}
+                        </span>
+                      )}
+                      {onTestLlm && (
+                        <button
+                          type="button"
+                          onClick={onTestLlm}
+                          disabled={isTestingLlm}
+                          className="rounded border border-sage/40 bg-sage-soft hover:bg-sage/20 px-2 py-0.5 text-[10px] font-bold text-sage disabled:opacity-50"
+                        >
+                          {isTestingLlm ? 'Testing...' : 'Test LLM'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <select
+                      value={activeLlmConfig.provider}
+                      onChange={(e) =>
+                        onUpdateLlmConfig({ provider: e.target.value as LlmProvider })
+                      }
+                      aria-label="Select LLM Provider"
+                      className="rounded border border-paper-border bg-paper px-2 py-1 text-[11px] font-semibold text-ink focus:border-sage focus:outline-none"
+                    >
+                      {(Object.keys(LLM_PROVIDER_PRESETS) as LlmProvider[]).map((pid) => (
+                        <option key={pid} value={pid}>
+                          {LLM_PROVIDER_PRESETS[pid].label}
+                        </option>
+                      ))}
+                    </select>
+
+                    <input
+                      type="text"
+                      value={activeLlmConfig.model}
+                      onChange={(e) => onUpdateLlmConfig({ model: e.target.value })}
+                      placeholder="Model (e.g. qwen2.5:3b)"
+                      aria-label="LLM Model Name"
+                      className="rounded border border-paper-border bg-paper px-2 py-1 font-mono text-[11px] text-ink placeholder:text-ink-subtle focus:border-sage focus:outline-none"
+                    />
+
+                    {activeLlmConfig.provider !== 'smart_local' && (
+                      <input
+                        type={LLM_PROVIDER_PRESETS[activeLlmConfig.provider].needsKey ? 'password' : 'text'}
+                        value={
+                          LLM_PROVIDER_PRESETS[activeLlmConfig.provider].needsKey
+                            ? activeLlmConfig.apiKey
+                            : activeLlmConfig.baseUrl
+                        }
+                        onChange={(e) =>
+                          LLM_PROVIDER_PRESETS[activeLlmConfig.provider].needsKey
+                            ? onUpdateLlmConfig({ apiKey: e.target.value })
+                            : onUpdateLlmConfig({ baseUrl: e.target.value })
+                        }
+                        placeholder={
+                          LLM_PROVIDER_PRESETS[activeLlmConfig.provider].needsKey
+                            ? 'API key (saved locally)'
+                            : 'http://localhost:11434/api/chat'
+                        }
+                        aria-label={
+                          LLM_PROVIDER_PRESETS[activeLlmConfig.provider].needsKey
+                            ? 'LLM API Key'
+                            : 'LLM Base URL'
+                        }
+                        className="rounded border border-paper-border bg-paper px-2 py-1 font-mono text-[11px] text-ink placeholder:text-ink-subtle focus:border-sage focus:outline-none"
+                      />
+                    )}
+                  </div>
+
+                  {activeLlmConfig.provider === 'openai_compat' && (
+                    <input
+                      type="text"
+                      value={activeLlmConfig.baseUrl}
+                      onChange={(e) => onUpdateLlmConfig({ baseUrl: e.target.value })}
+                      placeholder="https://api.openai.com/v1/chat/completions"
+                      aria-label="Custom OpenAI-Compatible Endpoint URL"
+                      className="w-full rounded border border-paper-border bg-paper px-2 py-1 font-mono text-[11px] text-ink placeholder:text-ink-subtle focus:border-sage focus:outline-none"
+                    />
+                  )}
+
+                  <p className="text-[10px] text-ink-subtle">
+                    {LLM_PROVIDER_PRESETS[activeLlmConfig.provider].hint}
+                  </p>
+                </div>
+              )}
             </div>
           )}
         </div>

@@ -252,3 +252,26 @@ export interface ConversationTurn {
   kind: DialogueTurnKind;
   timestamp: number;
 }
+
+export type LlmProvider =
+  | 'smart_local'
+  | 'ollama'
+  | 'gemini'
+  | 'groq'
+  | 'openai_compat';
+
+export interface LlmEngineConfig {
+  provider: LlmProvider;
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+  temperature: number;
+}
+
+export interface LlmTurnResult {
+  reply: string;
+  providerUsed: LlmProvider;
+  modelUsed: string;
+  latencyMs: number;
+  extractedSlots?: Partial<Omit<StableJobCardState, 'confidence' | 'lastPatchedSlots' | 'updatedAt'>>;
+}

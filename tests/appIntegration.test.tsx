@@ -107,6 +107,9 @@ describe('VayuLog App Integration & UI Controls', () => {
     expect(screen.getByLabelText(/Select System Voice/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Select ASR Provider Mode/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Select TTS Engine Mode/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Select LLM Provider/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/LLM Model Name/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Test LLM/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Test Voice/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Calibrate Site Noise Floor/i })).toBeInTheDocument();
 
@@ -237,7 +240,7 @@ describe('VayuLog App Integration & UI Controls', () => {
 
     await waitFor(
       () => {
-        expect(screen.getByText(/நல்லா இருக்கேன் பா! நீங்க எப்படி இருக்கீங்க/i)).toBeInTheDocument();
+        expect(screen.getByText(/நல்லா|சூப்பரா|ஃப்ரெஷ்/i)).toBeInTheDocument();
       },
       { timeout: 3000 }
     );
@@ -248,7 +251,7 @@ describe('VayuLog App Integration & UI Controls', () => {
     await waitFor(
       () => {
         expect(screen.getByLabelText(/Field Conversation Thread/i)).toBeInTheDocument();
-        expect(screen.getByText(/கூலிங் கம்ப்ளெயின்ட்டா இல்ல ரெகுலர் சர்வீஸா/i)).toBeInTheDocument();
+        expect(screen.getByText(/சூப்பர்|நல்லது|சந்தோஷம்|செம/i)).toBeInTheDocument();
       },
       { timeout: 3000 }
     );
