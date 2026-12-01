@@ -56,6 +56,7 @@ import { IncrementalStabilityBuffer } from './voice/incrementalBuffer';
 import {
   DEFAULT_VOICE_SETTINGS,
   SpeechController,
+  type DspTelemetrySnapshot,
   type VoiceSettings,
 } from './voice/speechController';
 import { evaluateSyntacticEndpointing } from './voice/turnTaking';
@@ -154,6 +155,17 @@ export function App() {
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>(() =>
     SpeechController.getAvailableVoices()
   );
+  const [asrAdapterLabel, setAsrAdapterLabel] = useState<string | null>(null);
+  const [ttsSource, setTtsSource] = useState<'CACHE' | 'NEURAL_EDGE' | 'OS_NATURAL' | null>(null);
+  const [ttsCacheCount, setTtsCacheCount] = useState(0);
+  const [isCalibratingSite, setIsCalibratingSite] = useState(false);
+  const [dspTelemetry, setDspTelemetry] = useState<DspTelemetrySnapshot>({
+    workletActive: false,
+    echoCancellationErleDb: 0,
+    noiseFloorRms: 0.015,
+    rnnoiseGain: 1.0,
+    siteCalibration: null,
+  });
   const [receiptModalData, setReceiptModalData] = useState<{
     completedJob: CompletedJobCard | null;
     deductedItems: string[];
@@ -394,7 +406,11 @@ export function App() {
             });
           }
         },
-        onTtsStateChange: (speaking) => {
+        onTtsStateChange: (speaking, source) => {
+          if (source) {
+            setTtsSource(source);
+            setTtsCacheCount(controller.getTtsCacheCount());
+          }
           setEngineState((prev) => {
             if (!speaking && prev.instantaneousResponsePlan.status === 'SPEAKING') {
               return {
@@ -411,6 +427,12 @@ export function App() {
         onMicStateChange: (listening, notice) => {
           setIsListening(listening);
           setMicNotice(notice ?? null);
+        },
+        onDspTelemetry: (snap) => {
+          setDspTelemetry(snap);
+        },
+        onAsrAdapterChange: (label) => {
+          setAsrAdapterLabel(label);
         },
       },
       () => ({ phase: engineStateRef.current.phase })
@@ -464,6 +486,28 @@ export function App() {
   const handleTestVoice = useCallback(() => {
     const profile = getIndianLanguageProfile(voiceLanguageRef.current);
     speechControllerRef.current?.speak(profile.sampleTtsText);
+  }, []);
+
+  const handleClearTtsCache = useCallback(() => {
+    void speechControllerRef.current?.clearTtsCache().then(() => {
+      setTtsCacheCount(0);
+    });
+  }, []);
+
+  const handleCalibrateSiteNoise = useCallback(() => {
+    setIsCalibratingSite(true);
+    speechControllerRef.current?.calibrateSiteNoise(900, (profile) => {
+      setIsCalibratingSite(false);
+      simClassifierRef.current.setSiteCalibration(profile);
+      setTelemetry((prev) =>
+        appendTelemetryEvent(
+          prev,
+          'Module 2 DSP',
+          `Site noise floor calibrated (comp=${profile.compressorFloor.toFixed(3)}, rms=${profile.rmsFloor.toFixed(3)})`,
+          'info'
+        )
+      );
+    });
   }, []);
 
   const triggerSimulatedBargeIn = useCallback((utteranceHint = 'Change gas to 120 PSI') => {
@@ -987,10 +1031,14 @@ export function App() {
           voiceSettings={voiceSettings}
           availableVoices={availableVoices}
           detectedLangNotice={detectedLangNotice}
+          asrAdapterLabel={asrAdapterLabel}
+          ttsSource={ttsSource}
+          ttsCacheCount={ttsCacheCount}
           shortcutsOpen={shortcutsOpen}
           onToggleShortcuts={handleToggleShortcuts}
           onUpdateVoiceSettings={handleUpdateVoiceSettings}
           onTestVoice={handleTestVoice}
+          onClearTtsCache={handleClearTtsCache}
           onToggleMic={handleToggleMic}
           onSimulateBargeIn={handleSimulateBargeIn}
           onOpenInventory={handleOpenInventory}
@@ -1021,8 +1069,11 @@ export function App() {
               decision={acousticDecision}
               suppressedNoiseCount={telemetry.suppressedNoiseEvents}
               validBargeInCount={telemetry.validBargeIns}
+              dspTelemetry={dspTelemetry}
+              isCalibratingSite={isCalibratingSite}
               onInjectCompressorNoise={handleInjectCompressorNoise}
               onTestVocalSpeech={handleTestVocalSpeech}
+              onCalibrateSiteNoise={handleCalibrateSiteNoise}
             />
           </div>
         </div>

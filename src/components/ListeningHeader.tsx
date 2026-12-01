@@ -30,7 +30,12 @@ import type {
   IncrementalBufferSnapshot,
   InstantaneousResponsePlan,
 } from '../types/dialogue';
-import type { VoiceGenderMode, VoiceSettings } from '../voice/speechController';
+import type {
+  AsrProviderMode,
+  TtsEngineMode,
+  VoiceGenderMode,
+  VoiceSettings,
+} from '../voice/speechController';
 
 interface ListeningHeaderProps {
   isListening: boolean;
@@ -43,10 +48,14 @@ interface ListeningHeaderProps {
   voiceSettings: VoiceSettings;
   availableVoices: SpeechSynthesisVoice[];
   detectedLangNotice: string | null;
+  asrAdapterLabel?: string | null;
+  ttsSource?: 'CACHE' | 'NEURAL_EDGE' | 'OS_NATURAL' | null;
+  ttsCacheCount?: number;
   shortcutsOpen: boolean;
   onToggleShortcuts: () => void;
   onUpdateVoiceSettings: (next: Partial<VoiceSettings>) => void;
   onTestVoice: () => void;
+  onClearTtsCache?: () => void;
   onToggleMic: () => void;
   onSimulateBargeIn: () => void;
   onOpenInventory: () => void;
@@ -134,10 +143,14 @@ const ListeningHeaderInner: React.FC<ListeningHeaderProps> = ({
   voiceSettings,
   availableVoices,
   detectedLangNotice,
+  asrAdapterLabel,
+  ttsSource,
+  ttsCacheCount = 0,
   shortcutsOpen,
   onToggleShortcuts,
   onUpdateVoiceSettings,
   onTestVoice,
+  onClearTtsCache,
   onToggleMic,
   onSimulateBargeIn,
   onOpenInventory,
@@ -662,6 +675,7 @@ const ListeningHeaderInner: React.FC<ListeningHeaderProps> = ({
               <div className="min-w-0">
                 <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-ink-muted block">
                   TTS Response Plan · {voiceSettings.muted ? 'MUTED' : responsePlan.status}
+                  {ttsSource ? ` · ${ttsSource}` : ''}
                 </span>
                 <p className="text-xs font-medium text-ink truncate sm:whitespace-normal">
                   {responsePlan.text || 'Ready for voice log.'}
@@ -727,61 +741,142 @@ const ListeningHeaderInner: React.FC<ListeningHeaderProps> = ({
             </div>
           </div>
 
-          {/* Expandable Voice & Speed Picker */}
+          {/* Expandable Voice, Edge ASR & Neural TTS Configuration */}
           {voicePanelOpen && (
-            <div className="mt-2.5 pt-2.5 border-t border-paper-border flex flex-wrap items-center gap-2 text-xs">
-              <label className="flex items-center gap-1.5 flex-1 min-w-[12rem]">
-                <span className="font-mono text-[10px] font-bold uppercase text-ink-muted shrink-0">
-                  Speaker:
-                </span>
-                <select
-                  value={voiceSettings.voiceURI ?? ''}
-                  onChange={(e) =>
-                    onUpdateVoiceSettings({
-                      voiceURI: e.target.value ? e.target.value : null,
-                    })
-                  }
-                  className="flex-1 rounded-md border border-paper-border bg-paper-card px-2 py-1 text-xs text-ink focus:border-copper focus:outline-none"
-                  aria-label="Select System Voice"
-                >
-                  <option value="">
-                    Auto ({voiceSettings.genderMode === 'female' ? 'Female priority' : voiceSettings.genderMode === 'male' ? 'Male priority' : 'System default'})
-                  </option>
-                  {sortedVoices.map((v) => (
-                    <option key={v.voiceURI} value={v.voiceURI}>
-                      {v.name} ({v.lang})
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <div className="flex items-center gap-1">
-                <span className="font-mono text-[10px] font-bold uppercase text-ink-muted mr-0.5">
-                  Speed:
-                </span>
-                {SPEED_OPTIONS.map((spd) => (
-                  <button
-                    key={spd}
-                    type="button"
-                    onClick={() => onUpdateVoiceSettings({ rate: spd })}
-                    className={`rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
-                      Math.abs(voiceSettings.rate - spd) < 0.02
-                        ? 'border-copper bg-copper text-[#FCFBF8]'
-                        : 'border-paper-border bg-paper-card text-ink-muted hover:text-ink'
-                    }`}
+            <div className="mt-2.5 pt-2.5 border-t border-paper-border space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-1.5 flex-1 min-w-[12rem]">
+                  <span className="font-mono text-[10px] font-bold uppercase text-ink-muted shrink-0">
+                    Speaker:
+                  </span>
+                  <select
+                    value={voiceSettings.voiceURI ?? ''}
+                    onChange={(e) =>
+                      onUpdateVoiceSettings({
+                        voiceURI: e.target.value ? e.target.value : null,
+                      })
+                    }
+                    className="flex-1 rounded-md border border-paper-border bg-paper-card px-2 py-1 text-xs text-ink focus:border-copper focus:outline-none"
+                    aria-label="Select System Voice"
                   >
-                    {spd}x
-                  </button>
-                ))}
+                    <option value="">
+                      Auto ({voiceSettings.genderMode === 'female' ? 'Female priority' : voiceSettings.genderMode === 'male' ? 'Male priority' : 'System default'})
+                    </option>
+                    {sortedVoices.map((v) => (
+                      <option key={v.voiceURI} value={v.voiceURI}>
+                        {v.name} ({v.lang})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="flex items-center gap-1">
+                  <span className="font-mono text-[10px] font-bold uppercase text-ink-muted mr-0.5">
+                    Speed:
+                  </span>
+                  {SPEED_OPTIONS.map((spd) => (
+                    <button
+                      key={spd}
+                      type="button"
+                      onClick={() => onUpdateVoiceSettings({ rate: spd })}
+                      className={`rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
+                        Math.abs(voiceSettings.rate - spd) < 0.02
+                          ? 'border-copper bg-copper text-[#FCFBF8]'
+                          : 'border-paper-border bg-paper-card text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      {spd}x
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onTestVoice}
+                  className="rounded-md border border-sage/40 bg-sage-soft hover:bg-sage/20 px-2.5 py-1 text-[11px] font-bold text-sage transition-colors"
+                >
+                  Test Voice
+                </button>
               </div>
 
-              <button
-                type="button"
-                onClick={onTestVoice}
-                className="rounded-md border border-sage/40 bg-sage-soft hover:bg-sage/20 px-2.5 py-1 text-[11px] font-bold text-sage transition-colors"
-              >
-                Test Voice
-              </button>
+              {/* Edge Streaming ASR & Neural TTS Adapter Settings */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg border border-paper-border bg-paper-card p-2.5">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-mono text-[10px] font-bold uppercase text-steel">
+                      ASR Engine
+                    </span>
+                    {asrAdapterLabel && (
+                      <span className="text-[10px] font-mono text-ink-subtle truncate max-w-[11rem]">
+                        {asrAdapterLabel}
+                      </span>
+                    )}
+                  </div>
+                  <select
+                    value={voiceSettings.asrMode}
+                    onChange={(e) =>
+                      onUpdateVoiceSettings({ asrMode: e.target.value as AsrProviderMode })
+                    }
+                    aria-label="Select ASR Provider Mode"
+                    className="w-full rounded border border-paper-border bg-paper px-2 py-1 text-[11px] font-semibold text-ink focus:border-steel focus:outline-none"
+                  >
+                    <option value="auto">Auto (Edge WS → Web Speech → Offline DSP)</option>
+                    <option value="edge_ws">Edge WebSocket (IndicConformer / Whisper / Sarvam)</option>
+                    <option value="web_speech">Browser Web Speech API</option>
+                    <option value="offline_vad">Offline AudioWorklet VAD Mode</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={voiceSettings.edgeAsrWsUrl}
+                    onChange={(e) => onUpdateVoiceSettings({ edgeAsrWsUrl: e.target.value })}
+                    placeholder="wss://edge-asr.local/ws (optional)"
+                    aria-label="Edge ASR WebSocket URL"
+                    className="w-full rounded border border-paper-border bg-paper px-2 py-1 font-mono text-[11px] text-ink placeholder:text-ink-subtle focus:border-steel focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-mono text-[10px] font-bold uppercase text-copper">
+                      Neural TTS Engine
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono text-[10px] text-ink-subtle">
+                        Cache: {ttsCacheCount}
+                      </span>
+                      {onClearTtsCache && ttsCacheCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={onClearTtsCache}
+                          className="text-[10px] font-semibold text-rust hover:underline"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <select
+                    value={voiceSettings.ttsMode}
+                    onChange={(e) =>
+                      onUpdateVoiceSettings({ ttsMode: e.target.value as TtsEngineMode })
+                    }
+                    aria-label="Select TTS Engine Mode"
+                    className="w-full rounded border border-paper-border bg-paper px-2 py-1 text-[11px] font-semibold text-ink focus:border-copper focus:outline-none"
+                  >
+                    <option value="auto">Auto (Neural Cache → Edge → OS Natural)</option>
+                    <option value="neural_edge">Neural Edge + Offline Cache</option>
+                    <option value="os_natural">OS Natural Voice Only</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={voiceSettings.neuralTtsUrl}
+                    onChange={(e) => onUpdateVoiceSettings({ neuralTtsUrl: e.target.value })}
+                    placeholder="https://neural-tts.local/speak (optional)"
+                    aria-label="Neural TTS Endpoint URL"
+                    className="w-full rounded border border-paper-border bg-paper px-2 py-1 font-mono text-[11px] text-ink placeholder:text-ink-subtle focus:border-copper focus:outline-none"
+                  />
+                </div>
+              </div>
             </div>
           )}
         </div>

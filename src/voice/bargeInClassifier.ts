@@ -4,6 +4,7 @@ import type {
   BargeInDecision,
 } from '../types/dialogue';
 import { normalizeIndianRegionalText } from '../data/indianLanguages';
+import type { SiteNoiseProfile } from './audioWorkletDsp';
 
 /**
  * Module 2: Contextual Acoustic Barge-In Classifier (Rooftop Noise vs. Intentional Speech)
@@ -182,6 +183,15 @@ export class ContextualBargeInClassifier {
   private validBargeInCount = 0;
   private freqScratch: Uint8Array<ArrayBuffer> | null = null;
   private timeScratch: Uint8Array<ArrayBuffer> | null = null;
+  private siteCalibration: SiteNoiseProfile | null = null;
+
+  public setSiteCalibration(profile: SiteNoiseProfile | null): void {
+    this.siteCalibration = profile;
+  }
+
+  public getSiteCalibration(): SiteNoiseProfile | null {
+    return this.siteCalibration;
+  }
 
   /**
    * Evaluate live AnalyserNode frame against Dialogue Context.
@@ -256,9 +266,12 @@ export class ContextualBargeInClassifier {
   ): BargeInDecision {
     const { vocalBandEnergy, vocalToNoiseRatio, spectralFlux, rmsEnergy } = features;
 
-    // 1. Acoustic evidence sub-score (0..1)
-    // Minimum speech-band energy gate prevents ambient hiss / silence from scoring high
-    const energyGate = clamp((vocalBandEnergy - 0.04) / 0.18, 0, 1);
+    // 1. Acoustic evidence sub-score (0..1), adapted to per-site calibrated noise floor
+    const floorVocal = this.siteCalibration ? Math.max(0.04, this.siteCalibration.vocalNoiseFloor * 1.15) : 0.04;
+    const floorRms = this.siteCalibration ? Math.max(0.03, this.siteCalibration.rmsFloor * 0.9) : 0.03;
+
+    // Minimum speech-band energy gate prevents ambient hiss / site baseline from scoring high
+    const energyGate = clamp((vocalBandEnergy - floorVocal) / 0.18, 0, 1);
 
     // Ratio score: ratio <= 1.0 (machinery dominated) -> 0; ratio >= 2.8 (clean vocal) -> 1
     const ratioScore = clamp((vocalToNoiseRatio - 1.0) / 1.8, 0, 1);
@@ -283,7 +296,7 @@ export class ContextualBargeInClassifier {
     // 3. Fused score with acoustic floor guard so pure compressor noise
     //    cannot cross 0.72 via dialogue context alone
     let rawScore: number;
-    if (acousticScore < 0.35 || rmsEnergy < 0.03) {
+    if (acousticScore < 0.35 || rmsEnergy < floorRms) {
       rawScore = 0.45 * acousticScore + 0.15 * contextScore;
     } else {
       rawScore = 0.68 * acousticScore + 0.32 * contextScore;

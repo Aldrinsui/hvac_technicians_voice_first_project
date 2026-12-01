@@ -1,14 +1,18 @@
 import React, { useMemo, useState } from 'react';
-import { Mic, ShieldAlert, ShieldCheck, Waves } from 'lucide-react';
+import { Gauge, Mic, ShieldAlert, ShieldCheck, Waves } from 'lucide-react';
 import type { BargeInDecision } from '../types/dialogue';
 import { BARGE_IN_THRESHOLD } from '../voice/bargeInClassifier';
+import type { DspTelemetrySnapshot } from '../voice/audioWorkletDsp';
 
 interface AcousticBargeInMeterProps {
   decision: BargeInDecision;
   suppressedNoiseCount: number;
   validBargeInCount: number;
+  dspTelemetry?: DspTelemetrySnapshot;
+  isCalibratingSite?: boolean;
   onInjectCompressorNoise: () => void;
   onTestVocalSpeech?: () => void;
+  onCalibrateSiteNoise?: () => void;
 }
 
 const BAND_LABELS = [
@@ -21,8 +25,11 @@ const AcousticBargeInMeterInner: React.FC<AcousticBargeInMeterProps> = ({
   decision,
   suppressedNoiseCount,
   validBargeInCount,
+  dspTelemetry,
+  isCalibratingSite = false,
   onInjectCompressorNoise,
   onTestVocalSpeech,
+  onCalibrateSiteNoise,
 }) => {
   const [hoveredBandIdx, setHoveredBandIdx] = useState<number | null>(null);
 
@@ -111,8 +118,50 @@ const AcousticBargeInMeterInner: React.FC<AcousticBargeInMeterProps> = ({
               N
             </kbd>
           </button>
+
+          {onCalibrateSiteNoise && (
+            <button
+              type="button"
+              disabled={isCalibratingSite}
+              onClick={onCalibrateSiteNoise}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors active:scale-95 ${
+                isCalibratingSite
+                  ? 'border-copper bg-copper text-[#FCFBF8]'
+                  : 'border-paper-border bg-paper-card hover:border-steel text-ink'
+              }`}
+              aria-label="Calibrate Site Noise Floor"
+            >
+              <Gauge className="h-3 w-3" />
+              {isCalibratingSite ? 'Calibrating...' : 'Calibrate Site Noise'}
+            </button>
+          )}
         </div>
       </div>
+
+      {/* AudioWorklet NLMS AEC + RNNoise DSP Status Strip */}
+      {dspTelemetry && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-paper-border bg-paper-well/60 px-3 py-1.5 font-mono text-[10px] text-ink-muted">
+          <span>
+            DSP:{' '}
+            <strong className={dspTelemetry.workletActive ? 'text-sage' : 'text-ink'}>
+              {dspTelemetry.workletActive ? 'AudioWorklet NLMS + RNNoise' : 'Analyser Standby'}
+            </strong>
+          </span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span>
+              ERLE: <strong className="text-steel">{dspTelemetry.echoCancellationErleDb.toFixed(1)} dB</strong>
+            </span>
+            <span>
+              Floor: <strong className="text-copper">{dspTelemetry.noiseFloorRms.toFixed(3)}</strong>
+            </span>
+            {dspTelemetry.siteCalibration && (
+              <span className="rounded border border-sage/35 bg-sage-soft px-1.5 py-0.5 font-bold text-sage">
+                Site Calibrated ({dspTelemetry.siteCalibration.compressorFloor.toFixed(2)})
+              </span>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Interactive 18-Band Frequency Spectrum Analyzer */}
       <div className="workbench-well rounded-lg p-3 mb-3">

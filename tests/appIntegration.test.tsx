@@ -105,7 +105,10 @@ describe('VayuLog App Integration & UI Controls', () => {
     const voiceCfgBtn = screen.getByRole('button', { name: /Configure Voice & Speed/i });
     fireEvent.click(voiceCfgBtn);
     expect(screen.getByLabelText(/Select System Voice/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Select ASR Provider Mode/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Select TTS Engine Mode/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Test Voice/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Calibrate Site Noise Floor/i })).toBeInTheDocument();
 
     // Keyboard shortcut '?' opens shortcuts help
     fireEvent.keyDown(window, { key: '?' });
