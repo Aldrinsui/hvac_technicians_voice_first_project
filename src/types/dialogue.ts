@@ -241,3 +241,14 @@ export interface OfflineSyncRecord {
   syncedAt: number | null;
   retryCount: number;
 }
+
+export type DialogueTurnKind = 'JOB_LOG' | 'CONVERSATIONAL' | 'CONFIRMATION' | 'DISAMBIGUATION';
+
+export interface ConversationTurn {
+  id: string;
+  role: 'tech' | 'assistant';
+  text: string;
+  language: string;
+  kind: DialogueTurnKind;
+  timestamp: number;
+}

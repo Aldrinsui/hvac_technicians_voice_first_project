@@ -227,4 +227,30 @@ describe('VayuLog App Integration & UI Controls', () => {
     fireEvent.click(screen.getByRole('button', { name: /Open Van Stock and Warranty Queue/i }));
     expect(screen.getByText(/IndexedDB Sync Queue/i)).toBeInTheDocument();
   });
+
+  it('handles casual Tamil greeting naturally without forcing form interrogation and renders conversation thread', async () => {
+    render(<App />);
+
+    const input = screen.getByPlaceholderText(/Speak or type test phrase/i);
+    fireEvent.change(input, { target: { value: 'எப்படி இருக்கீங்க' } });
+    fireEvent.submit(input.closest('form')!);
+
+    await waitFor(
+      () => {
+        expect(screen.getByText(/நல்லா இருக்கேன் பா! நீங்க எப்படி இருக்கீங்க/i)).toBeInTheDocument();
+      },
+      { timeout: 3000 }
+    );
+
+    fireEvent.change(input, { target: { value: 'நல்லா இருக்கேன்' } });
+    fireEvent.submit(input.closest('form')!);
+
+    await waitFor(
+      () => {
+        expect(screen.getByLabelText(/Field Conversation Thread/i)).toBeInTheDocument();
+        expect(screen.getByText(/கூலிங் கம்ப்ளெயின்ட்டா இல்ல ரெகுலர் சர்வீஸா/i)).toBeInTheDocument();
+      },
+      { timeout: 3000 }
+    );
+  });
 });

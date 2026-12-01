@@ -12,6 +12,7 @@ import {
   type IndianLanguageCode,
 } from './data/indianLanguages';
 import { correctAsrNBest } from './nlp/asrErrorCorrection';
+import { generateConversationalReplyWithGemini } from './nlp/conversationalResponder';
 import { computeSlotFillingF1, extractSlotsWithFallback } from './nlp/slotExtractor';
 import {
   createInitialDialogueEngineState,
@@ -43,6 +44,7 @@ import type {
   AsrCorrectionResult,
   BargeInDecision,
   CompletedJobCard,
+  ConversationTurn,
   CustomLexiconEntry,
   EndpointingDecision,
   IncrementalBufferSnapshot,
@@ -135,6 +137,9 @@ export function App() {
   const [acousticDecision, setAcousticDecision] =
     useState<BargeInDecision>(INITIAL_BARGE_IN_DECISION);
   const [lastCorrection, setLastCorrection] = useState<AsrCorrectionResult | null>(null);
+  const [conversationTurns, setConversationTurns] = useState<ConversationTurn[]>([]);
+  const conversationTurnsRef = useRef<ConversationTurn[]>([]);
+  conversationTurnsRef.current = conversationTurns;
 
   const [inventory, setInventory] = useState<VanInventoryItem[]>(() => loadInventory());
   const [warrantyQueue, setWarrantyQueue] = useState<WarrantyClaim[]>(() => loadWarrantyQueue());
@@ -291,15 +296,69 @@ export function App() {
         currentEngine.phase
       );
 
-      // Module 5: 4-Phase FSM Transition (localized TTS in selected Indian language)
+      // Optional Gemini conversational response when user chats / asks questions without logging slots
+      const extractedSlotCount = Object.keys(extraction.slots).length;
+      const isConversationalTurn =
+        currentEngine.phase !== 'FINAL_COMMIT' &&
+        extractedSlotCount === 0 &&
+        (extraction.detectedIntent === 'NONE' || extraction.detectedIntent === 'AMBIGUOUS');
+
+      const geminiConversationalReply = isConversationalTurn
+        ? await generateConversationalReplyWithGemini({
+            utteranceText: topRawText || correction.correctedText,
+            language: activeLanguage,
+            phase: currentEngine.phase,
+            card: currentEngine.stableJobCardState,
+            history: conversationTurnsRef.current,
+          })
+        : null;
+
+      // Module 5: 4-Phase FSM Transition (natural conversational follow-through + localized TTS)
       const outcome = processTurnInDialogueEngine(
         currentEngine,
         extraction,
         asrConfidence,
-        activeLanguage
+        activeLanguage,
+        {
+          utteranceText: topRawText || correction.correctedText,
+          history: conversationTurnsRef.current,
+          assistantReplyOverride: geminiConversationalReply,
+        }
       );
       setEngineState(outcome.state);
       engineStateRef.current = outcome.state;
+
+      const userSpoken = (topRawText || correction.correctedText).trim();
+      const assistantReply = outcome.ttsUtterance?.text?.trim() ?? '';
+      if (userSpoken || assistantReply) {
+        const nowTs = Date.now();
+        setConversationTurns((prev) => {
+          const next = [...prev];
+          if (userSpoken) {
+            next.push({
+              id: `turn_u_${nowTs}_${Math.random().toString(36).slice(2, 5)}`,
+              role: 'tech',
+              text: userSpoken,
+              language: activeLanguage,
+              kind: outcome.turnKind,
+              timestamp: nowTs,
+            });
+          }
+          if (assistantReply) {
+            next.push({
+              id: `turn_a_${nowTs}_${Math.random().toString(36).slice(2, 5)}`,
+              role: 'assistant',
+              text: assistantReply,
+              language: activeLanguage,
+              kind: outcome.turnKind,
+              timestamp: nowTs + 1,
+            });
+          }
+          const trimmed = next.slice(-12);
+          conversationTurnsRef.current = trimmed;
+          return trimmed;
+        });
+      }
 
       if (outcome.ttsUtterance) {
         speechControllerRef.current?.speak(outcome.ttsUtterance.text);
@@ -834,6 +893,8 @@ export function App() {
     setEndpointing(INITIAL_ENDPOINTING);
     setAcousticDecision(INITIAL_BARGE_IN_DECISION);
     setLastCorrection(null);
+    setConversationTurns([]);
+    conversationTurnsRef.current = [];
     setActivePresetId(null);
     setDetectedLangNotice(null);
   }, []);
@@ -1183,6 +1244,7 @@ export function App() {
           bufferSnapshot={bufferSnapshot}
           endpointing={endpointing}
           lastCorrection={lastCorrection}
+          conversationTurns={conversationTurns}
           responsePlan={engineState.instantaneousResponsePlan}
           voiceSettings={voiceSettings}
           availableVoices={availableVoices}

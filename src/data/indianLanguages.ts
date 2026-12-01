@@ -51,7 +51,10 @@ export const INDIAN_LANGUAGES: IndianLanguageProfile[] = [
     tts: {
       confirmReadback: (summary) => `Logged ${summary}. Say Change or Confirm.`,
       patchDelta: (delta) => `Updated to ${delta}. Say Confirm to send.`,
-      missingSlots: (missing) => `Tell me ${missing.join(' and ')}.`,
+      missingSlots: (missing) =>
+        missing.length === 1
+          ? `Got it — what's the ${missing[0]}?`
+          : `Got it — share ${missing.join(' and ')} when you're ready.`,
       disambiguate: (amt) => `Did you mean cancel or send the ${amt} bill?`,
       committed: 'WhatsApp receipt sent, van stock updated.',
       cancelled: 'Bill cancelled. Job card kept in draft.',
@@ -74,7 +77,10 @@ export const INDIAN_LANGUAGES: IndianLanguageProfile[] = [
     tts: {
       confirmReadback: (summary) => `लॉग हुआ: ${summary}। बदलें या कन्फर्म बोलें।`,
       patchDelta: (delta) => `${delta} अपडेट हो गया। भेजने के लिए कन्फर्म बोलें।`,
-      missingSlots: (missing) => `कृपया ${missing.join(' और ')} बताएं।`,
+      missingSlots: (missing) =>
+        missing.length === 1
+          ? `ठीक है भाई, बस ${missing[0]} बता दो।`
+          : `नोट कर लिया — ${missing.join(' और ')} भी बता देना।`,
       disambiguate: (amt) => `क्या ${amt} का बिल रद्द करना है या भेजना है?`,
       committed: 'व्हाट्सएप रसीद भेज दी गई, वैन स्टॉक अपडेट हो गया।',
       cancelled: 'बिल रद्द किया गया। जॉब कार्ड ड्राफ्ट में सुरक्षित है।',
@@ -97,7 +103,10 @@ export const INDIAN_LANGUAGES: IndianLanguageProfile[] = [
     tts: {
       confirmReadback: (summary) => `பதிவு: ${summary}. மாற்றம் அல்லது ஆமா சொல்லுங்கள்.`,
       patchDelta: (delta) => `${delta} மாற்றப்பட்டது. அனுப்ப ஆமா சொல்லுங்கள்.`,
-      missingSlots: (missing) => `${missing.join(' மற்றும் ')} சொல்லுங்கள்.`,
+      missingSlots: (missing) =>
+        missing.length === 1
+          ? `நோட் பண்ணிட்டேன் பா, ${missing[0]} மட்டும் சொல்லுங்க.`
+          : `சரி பா — அப்புறம் ${missing.join(' மற்றும் ')} சொல்லுங்க.`,
       disambiguate: (amt) => `${amt} பில்லை ரத்து செய்யவா அல்லது அனுப்பவா?`,
       committed: 'வாட்ஸ்அப் ரசீது அனுப்பப்பட்டது, வேன் ஸ்டாக் புதுப்பிக்கப்பட்டது.',
       cancelled: 'பில் ரத்து செய்யப்பட்டது. ஜாப் கார்டு வரைவில் உள்ளது.',
@@ -410,11 +419,11 @@ const REGIONAL_SCRIPT_RULES: Array<[RegExp, string]> = [
   [/सर्विस\s*चार्ज|சர்வீஸ்\s*சார்ஜ்|సర్వీస్\s*ఛార్జ్|ಸರ್ವೀಸ್\s*ಚಾರ್ಜ್|സർവീസ്\s*ചാർജ്|सर्व्हिस\s*चार्ज|সার্ভিস\s*চার্জ|સર્વિસ\s*ચાર્જ|ਸਰਵিস\s*ਚਾਰਜ|سروس چارج|ସର୍ଭିସ୍\s*ଚାର୍ଜ|চাৰ্ভিচ\s*চাৰ্জ/g, 'service charge'],
   [/वारंटी|வாரண்டி|వారంటీ|ವಾರಂಟಿ|വാറന്റി|ওয়ারেন্টি|વોરંટી|ਵਾਰੰਟੀ|وارنٹی/g, 'warranty'],
 
-  // Action / Intent Verbs (Change, Confirm, Cancel) across Indian scripts + romanized equivalents
+  // Action / Intent Verbs (Change, Confirm, Cancel) across Indian scripts
   [/बदलो|बदलें|बदला|மாத்து|மாற்றம்|మార్చు|ಬದಲಿಸಿ|മാറ്റുക|বদলাও|બદલો|ਬਦਲੋ|بدلو|تبدیل|ବଦଳାନ୍ତୁ|সলাওক/g, 'change'],
   [/कन्फर्म|कनफर्म|கன்ஃபர்ம்|கன்பார்ம்|కన్ఫర్మ్|ಕನ್ಫರ್ಮ್|കൺഫേം|কনফার্ম|કન્ફર્મ|ਕਨਫਰਮ|کنفرم|କନଫର୍ମ|কনফাৰ্ম/g, 'Confirm'],
-  [/हाँ|हां|ठीक है|होय|ஆமா|சரி|అవును|సరే|ಹೌದು|ಸರಿ|അതെ|ശരി|হ্যাঁ|હા|ਹਾਂ|جی ہاں|ہاں|ହଁ|হয়/g, 'Confirm'],
-  [/रद्द\s*(?:करो|करा|करें)?|नहीं|नको|இல்லை|வேண்டாம்|ரத்து\s*(?:செய்)?|వద్దు|రద్దు\s*(?:చేయి)?|ಬೇಡ|ರದ್ದು\s*(?:ಮಾಡಿ)?|വേണ്ട|റദ്ദാക്കുക|বাতিল\s*(?:করো)?|રદ\s*(?:કરો)?|ਰੱਦ\s*(?:ਕਰੋ)?|منسوخ|نہیں|ବାତିଲ୍|নহয়|বাতিল/g, 'Cancel'],
+  [/हाँ|हां|होय|ஆமா|అవును|ಹೌದು|അതെ|হ্যাঁ|હા|ਹਾਂ|جی ہاں|ہاں|ହଁ|হয়/g, 'Confirm'],
+  [/रद्द\s*(?:करो|करा|करें)?|नको|வேண்டாம்|ரத்து\s*(?:செய்)?|వద్దు|రద్దు\s*(?:చేయి)?|ಬೇಡ|ರದ್ದು\s*(?:ಮಾಡಿ)?|വേണ്ട|റദ്ദാക്കുക|বাতিল\s*(?:করো)?|રદ\s*(?:કરો)?|ਰੱਦ\s*(?:ਕਰੋ)?|منسوخ|ବାତିଲ୍|নহয়|বাতিল/g, 'Cancel'],
 ];
 
 /**
@@ -469,27 +478,27 @@ const ROMANIZED_LANGUAGE_CUES: Array<{
 }> = [
   {
     code: 'ta-IN',
-    pattern: /\b(?:onnara|onnara[i]?|pannanga|pannen|maathinen|maathu|aama|illai|venam|venaam|kapasitar|rendayiram|aayiram|ettu\s+nooru|anju\s+nooru|anuppu)\b/gi,
+    pattern: /\b(?:onnara|onnara[i]?|pannanga|pannen|maathinen|maathu|aama|illai|venam|venaam|kapasitar|rendayiram|aayiram|ettu\s+nooru|anju\s+nooru|anuppu|epdi|eppadi|irukinga|irukeenga|vanakkam|machan|machi|sollu|sollunga|kekutha|keekkutha|nandri)\b/gi,
     label: 'Tamil code-mix',
   },
   {
     code: 'hi-IN',
-    pattern: /\b(?:dedh|kiya|kardiya|kar\s+diya|hogaya|ho\s+gaya|haan|nahi|badlo|bhejo|ruko|hazaar|atharah|pandrah|barah\s+sau|paanch\s+sau)\b/gi,
+    pattern: /\b(?:dedh|kiya|kardiya|kar\s+diya|hogaya|ho\s+gaya|haan|nahi|badlo|bhejo|ruko|hazaar|atharah|pandrah|barah\s+sau|paanch\s+sau|kaise|kya\s+haal|namaste|batao|theek|shukriya|dhanyavaad|bhai|yaar)\b/gi,
     label: 'Hindi code-mix',
   },
   {
     code: 'te-IN',
-    pattern: /\b(?:cheppandi|chesanu|avunu|ledu|vaddu|marchu|oka\s+ton)\b/gi,
+    pattern: /\b(?:cheppandi|chesanu|avunu|ledu|vaddu|marchu|oka\s+ton|ela\s+unnaru|baagunnara|namaskaram|cheppu)\b/gi,
     label: 'Telugu code-mix',
   },
   {
     code: 'kn-IN',
-    pattern: /\b(?:howdu|maadi|illa|beda|badalisi|ondhu)\b/gi,
+    pattern: /\b(?:howdu|maadi|illa|beda|badalisi|ondhu|hegiddira|chennagiddira|namaskara|heli)\b/gi,
     label: 'Kannada code-mix',
   },
   {
     code: 'ml-IN',
-    pattern: /\b(?:athe|cheythu|venda|maattuka|onnu)\b/gi,
+    pattern: /\b(?:athe|cheythu|venda|maattuka|onnu|sughamano|entha|parayu|nanni)\b/gi,
     label: 'Malayalam code-mix',
   },
 ];

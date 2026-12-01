@@ -205,17 +205,43 @@ function classifyDialogueIntent(
   currentPhase: DialoguePhase
 ): DialogueIntent {
   const hasCancel = /\b(?:cancel|abort|stop|discard|venam|venaam|nahi|mat\s+bhejo)\b/i.test(lower);
-  const hasConfirm = /\b(?:confirm|confirmed|send|submit|approve|proceed|bhejo|anuppu)\b/i.test(lower);
-  const hasAmbiguousMarker =
-    /\b(?:maybe|not\s+sure|wait\s+a|or\s+cancel|kya\s+bolu|hello|noise|background|chatter|huh|what)\b/i.test(lower) ||
-    (hasCancel && hasConfirm);
+  const inReadyPhase = currentPhase === 'CONFIRMATION' || currentPhase === 'FINAL_COMMIT';
+  const hasCasualOkay =
+    inReadyPhase && /^(?:சரி|ठीक है|సరే|ಸರಿ|ശരി|ok|okay|sure|fine|go\s+ahead)$/i.test(lower.trim());
+  const hasConfirm =
+    hasCasualOkay || /\b(?:confirm|confirmed|send|submit|approve|proceed|bhejo|anuppu)\b/i.test(lower);
+  const hasExplicitConflict = hasCancel && hasConfirm;
+  const hasCommitAmbiguity =
+    currentPhase === 'FINAL_COMMIT' &&
+    (/\b(?:maybe|not\s+sure|wait\s+a|or\s+cancel|kya\s+bolu|hello|noise|background|chatter|huh|what)\b/i.test(
+      lower
+    ) ||
+      asrConfidence < 0.85);
 
-  if (hasAmbiguousMarker || (currentPhase === 'FINAL_COMMIT' && asrConfidence < 0.85)) {
+  if (hasExplicitConflict || hasCommitAmbiguity) {
     return 'AMBIGUOUS';
   }
 
   const hasEditVerb = /\b(?:change|edit|update|patch|modify|fix|set|correct|actually|maathu|badlo)\b/i.test(lower);
   const slotCount = Object.keys(slots).length;
+  const hasNumericReadingOrBill =
+    slots.pressurePsi !== undefined || slots.serviceChargeInr !== undefined;
+  const isDiagnosticQuestion =
+    /\?$/.test(lower.trim()) ||
+    /\b(?:what\s+(?:should|is)|why\s+(?:is|are)|how\s+(?:much|many|to)|normal|ideal|standard|should\s+be|enna|kya|kitna|kyun|kaise|என்ன|எவ்ளோ|எவ்வளவு|ஏன்|क्यों|कितना|क्या)\b/i.test(
+      lower
+    );
+
+  if (
+    isDiagnosticQuestion &&
+    !hasNumericReadingOrBill &&
+    !hasEditVerb &&
+    !hasConfirm &&
+    !hasCancel &&
+    currentPhase !== 'FINAL_COMMIT'
+  ) {
+    return 'NONE';
+  }
 
   if (hasEditVerb && slotCount > 0) {
     return 'PATCH_EDIT';
@@ -236,7 +262,7 @@ function classifyDialogueIntent(
 /**
  * Targeted Slice Prompt Builder (Qin et al., 2023; Yang et al., 2025):
  * Never asks the technician to repeat the whole job card. Prompts ONLY for the
- * missing or low-confidence slice.
+ * missing or low-confidence slice conversationally.
  */
 export function buildTargetedSlicePrompt(
   missingRequired: Array<'brand' | 'pressurePsi' | 'serviceChargeInr'>,
@@ -255,12 +281,12 @@ export function buildTargetedSlicePrompt(
   if (slices.length === 0) return null;
 
   if (slices.length === 1) {
-    return `Compressor noise too loud—repeat just the ${slices[0]}.`;
+    return `Got it — what was the final ${slices[0]}?`;
   }
   if (slices.length === 2) {
-    return `Compressor noise too loud—repeat just the ${slices[0]} and ${slices[1]}.`;
+    return `Got that — just need the ${slices[0]} and ${slices[1]} when you're ready.`;
   }
-  return `Compressor noise too loud—repeat just the ${slices.join(', ')}.`;
+  return `Whenever you're ready, share the ${slices.join(', ')}.`;
 }
 
 /**

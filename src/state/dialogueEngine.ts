@@ -1,21 +1,25 @@
 import type {
   BargeInDecision,
+  ConversationTurn,
   DialoguePhase,
+  DialogueTurnKind,
   InstantaneousResponsePlan,
   SlotExtractionResult,
   SlotName,
   StableJobCardState,
 } from '../types/dialogue';
 import {
-  buildTargetedSlicePrompt,
   REQUIRED_SLOTS,
   SLOT_CONFIDENCE_THRESHOLD,
 } from '../nlp/slotExtractor';
 import {
   getIndianLanguageProfile,
-  getLocalizedSlotLabel,
   type IndianLanguageCode,
 } from '../data/indianLanguages';
+import {
+  buildNaturalConversationalReply,
+  buildNaturalMissingSlotReply,
+} from '../nlp/conversationalResponder';
 
 /**
  * Module 5: End-to-End Barge-In Architecture, State Decoupling & Phase-Dependent Policies
@@ -93,6 +97,13 @@ export interface EngineStepOutcome {
   state: DialogueEngineState;
   shouldCommitSideEffects: boolean;
   ttsUtterance: InstantaneousResponsePlan | null;
+  turnKind: DialogueTurnKind;
+}
+
+export interface ConversationTurnContext {
+  utteranceText?: string;
+  history?: ConversationTurn[];
+  assistantReplyOverride?: string | null;
 }
 
 export function createInitialDialogueEngineState(): DialogueEngineState {
@@ -297,7 +308,8 @@ export function processTurnInDialogueEngine(
   prevState: DialogueEngineState,
   extraction: SlotExtractionResult,
   utteranceConfidence = 0.92,
-  language: IndianLanguageCode = 'en-IN'
+  language: IndianLanguageCode = 'en-IN',
+  conversationContext?: ConversationTurnContext
 ): EngineStepOutcome {
   const { phase, stableJobCardState } = prevState;
   const langProfile = getIndianLanguageProfile(language);
@@ -324,6 +336,7 @@ export function processTurnInDialogueEngine(
         },
         shouldCommitSideEffects: false,
         ttsUtterance: plan,
+        turnKind: 'DISAMBIGUATION',
       };
     }
 
@@ -339,6 +352,7 @@ export function processTurnInDialogueEngine(
         },
         shouldCommitSideEffects: false,
         ttsUtterance: plan,
+        turnKind: 'CONVERSATIONAL',
       };
     }
 
@@ -356,6 +370,7 @@ export function processTurnInDialogueEngine(
         },
         shouldCommitSideEffects: false,
         ttsUtterance: plan,
+        turnKind: 'JOB_LOG',
       };
     }
 
@@ -371,12 +386,13 @@ export function processTurnInDialogueEngine(
         },
         shouldCommitSideEffects: true,
         ttsUtterance: plan,
+        turnKind: 'CONFIRMATION',
       };
     }
   }
 
   // -------------------------------------------------------------------------
-  // PHASE 2 & 3: CONFIGURATION / CONFIRMATION — Localized JSON Patching
+  // PHASE 2 & 3: CONFIGURATION / CONFIRMATION — Localized JSON Patching & Natural Chat
   // -------------------------------------------------------------------------
   if (
     (phase === 'CONFIRMATION' || phase === 'CONFIGURATION') &&
@@ -395,6 +411,7 @@ export function processTurnInDialogueEngine(
       },
       shouldCommitSideEffects: false,
       ttsUtterance: plan,
+      turnKind: 'JOB_LOG',
     };
   }
 
@@ -418,6 +435,7 @@ export function processTurnInDialogueEngine(
         },
         shouldCommitSideEffects: false,
         ttsUtterance: plan,
+        turnKind: 'DISAMBIGUATION',
       };
     }
 
@@ -432,6 +450,7 @@ export function processTurnInDialogueEngine(
       },
       shouldCommitSideEffects: true,
       ttsUtterance: plan,
+      turnKind: 'CONFIRMATION',
     };
   }
 
@@ -450,37 +469,111 @@ export function processTurnInDialogueEngine(
       },
       shouldCommitSideEffects: false,
       ttsUtterance: plan,
+      turnKind: 'CONVERSATIONAL',
+    };
+  }
+
+  if (
+    (phase === 'CONFIRMATION' || phase === 'CONFIGURATION') &&
+    (extraction.detectedIntent === 'NONE' || extraction.detectedIntent === 'AMBIGUOUS')
+  ) {
+    const reply =
+      conversationContext?.assistantReplyOverride ??
+      buildNaturalConversationalReply({
+        utteranceText: conversationContext?.utteranceText ?? '',
+        language,
+        phase,
+        card: stableJobCardState,
+        history: conversationContext?.history,
+      });
+    const plan = makePlan(reply, true);
+    return {
+      state: {
+        ...prevState,
+        phase,
+        instantaneousResponsePlan: plan,
+        readyToCommit: false,
+        needsDisambiguation: false,
+      },
+      shouldCommitSideEffects: false,
+      ttsUtterance: plan,
+      turnKind: 'CONVERSATIONAL',
     };
   }
 
   // -------------------------------------------------------------------------
-  // PHASE 1: CAPTURE (or filling missing slots from any phase)
+  // PHASE 1: CAPTURE (Conversational follow-through OR incremental slot capture)
   // -------------------------------------------------------------------------
-  const { nextJobCard } = mergeSlotsIntoJobCard(stableJobCardState, extraction);
+  if (
+    extraction.detectedIntent === 'NONE' ||
+    extraction.detectedIntent === 'AMBIGUOUS'
+  ) {
+    const reply =
+      conversationContext?.assistantReplyOverride ??
+      buildNaturalConversationalReply({
+        utteranceText: conversationContext?.utteranceText ?? '',
+        language,
+        phase: 'CAPTURE',
+        card: stableJobCardState,
+        history: conversationContext?.history,
+      });
+    const plan = makePlan(reply, true);
+    return {
+      state: {
+        ...prevState,
+        phase: 'CAPTURE',
+        stableJobCardState,
+        instantaneousResponsePlan: plan,
+        readyToCommit: false,
+        needsDisambiguation: false,
+      },
+      shouldCommitSideEffects: false,
+      ttsUtterance: plan,
+      turnKind: 'CONVERSATIONAL',
+    };
+  }
+
+  const { nextJobCard, changedSlots } = mergeSlotsIntoJobCard(stableJobCardState, extraction);
   const { missingRequired, lowConfidence } = getMissingOrLowConfidenceSlots(nextJobCard);
 
+  if (
+    changedSlots.length === 0 &&
+    missingRequired.length > 0 &&
+    (extraction.detectedIntent === 'CONFIRM' || extraction.detectedIntent === 'CANCEL')
+  ) {
+    const reply =
+      conversationContext?.assistantReplyOverride ??
+      buildNaturalConversationalReply({
+        utteranceText: conversationContext?.utteranceText ?? '',
+        language,
+        phase: 'CAPTURE',
+        card: nextJobCard,
+        history: conversationContext?.history,
+      });
+    const plan = makePlan(reply, true);
+    return {
+      state: {
+        ...prevState,
+        phase: 'CAPTURE',
+        stableJobCardState: nextJobCard,
+        instantaneousResponsePlan: plan,
+        readyToCommit: false,
+        needsDisambiguation: false,
+      },
+      shouldCommitSideEffects: false,
+      ttsUtterance: plan,
+      turnKind: 'CONVERSATIONAL',
+    };
+  }
+
   if (missingRequired.length > 0 || lowConfidence.length > 0) {
-    let prompt: string | null = null;
-    if (language !== 'en-IN') {
-      const needKeys = Array.from(
-        new Set([
-          ...missingRequired,
-          ...lowConfidence.filter(
-            (s): s is 'brand' | 'pressurePsi' | 'serviceChargeInr' =>
-              s === 'brand' || s === 'pressurePsi' || s === 'serviceChargeInr'
-          ),
-        ])
-      );
-      if (needKeys.length > 0) {
-        prompt = langProfile.tts.missingSlots(
-          needKeys.map((k) => getLocalizedSlotLabel(language, k))
-        );
-      }
-    }
-    prompt =
-      prompt ??
-      buildTargetedSlicePrompt(missingRequired, lowConfidence) ??
-      'Please repeat the missing job card details.';
+    const prompt = buildNaturalMissingSlotReply({
+      card: nextJobCard,
+      missingRequired,
+      lowConfidence,
+      language,
+      asrConfidence: utteranceConfidence,
+    });
     const plan = makePlan(prompt, true);
     return {
       state: {
@@ -493,6 +586,7 @@ export function processTurnInDialogueEngine(
       },
       shouldCommitSideEffects: false,
       ttsUtterance: plan,
+      turnKind: 'JOB_LOG',
     };
   }
 
@@ -510,5 +604,6 @@ export function processTurnInDialogueEngine(
     },
     shouldCommitSideEffects: false,
     ttsUtterance: plan,
+    turnKind: 'CONFIRMATION',
   };
 }

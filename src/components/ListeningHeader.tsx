@@ -29,6 +29,7 @@ import {
 } from '../data/indianLanguages';
 import type {
   AsrCorrectionResult,
+  ConversationTurn,
   DialoguePhase,
   EndpointingDecision,
   IncrementalBufferSnapshot,
@@ -48,6 +49,7 @@ interface ListeningHeaderProps {
   bufferSnapshot: IncrementalBufferSnapshot;
   endpointing: EndpointingDecision;
   lastCorrection: AsrCorrectionResult | null;
+  conversationTurns?: ConversationTurn[];
   responsePlan: InstantaneousResponsePlan;
   voiceSettings: VoiceSettings;
   availableVoices: SpeechSynthesisVoice[];
@@ -149,6 +151,7 @@ const ListeningHeaderInner: React.FC<ListeningHeaderProps> = ({
   bufferSnapshot,
   endpointing,
   lastCorrection,
+  conversationTurns = [],
   responsePlan,
   voiceSettings,
   availableVoices,
@@ -710,6 +713,47 @@ const ListeningHeaderInner: React.FC<ListeningHeaderProps> = ({
             </div>
           )}
         </div>
+
+        {/* Live Multi-Turn Conversation Continuity */}
+        {conversationTurns.length > 1 && (
+          <div
+            className="mt-3 rounded-lg border border-paper-border bg-paper-card p-2.5 space-y-1.5"
+            aria-label="Field Conversation Thread"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-ink-muted">
+                Conversation Follow-Through
+              </span>
+              <span className="text-[10px] font-mono text-ink-subtle">
+                {Math.ceil(conversationTurns.length / 2)} turn{conversationTurns.length > 2 ? 's' : ''}
+              </span>
+            </div>
+            <div className="space-y-1 max-h-28 overflow-y-auto pr-1">
+              {conversationTurns
+                .slice(0, -1)
+                .slice(-4)
+                .map((turn) => (
+                  <div
+                    key={turn.id}
+                    className={`flex items-start gap-2 rounded-md px-2 py-1 text-xs ${
+                      turn.role === 'tech'
+                        ? 'bg-paper-well/60 text-ink'
+                        : 'bg-sage-soft/50 text-ink border border-sage/20'
+                    }`}
+                  >
+                    <span
+                      className={`shrink-0 font-mono text-[10px] font-bold uppercase pt-0.5 ${
+                        turn.role === 'tech' ? 'text-steel' : 'text-sage'
+                      }`}
+                    >
+                      {turn.role === 'tech' ? 'You' : 'VayuLog'}
+                    </span>
+                    <span className="leading-snug">{turn.text}</span>
+                  </div>
+                ))}
+            </div>
+          </div>
+        )}
 
         {/* Module 5: Interruptible TTS Bar + Voice Gender/Speed Controls */}
         <div
