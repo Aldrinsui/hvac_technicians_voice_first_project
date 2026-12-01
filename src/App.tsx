@@ -45,6 +45,7 @@ import { IncrementalStabilityBuffer } from './voice/incrementalBuffer';
 import { SpeechController } from './voice/speechController';
 import { evaluateSyntacticEndpointing } from './voice/turnTaking';
 import { AcousticBargeInMeter } from './components/AcousticBargeInMeter';
+import { InteractiveFieldBg } from './components/InteractiveFieldBg';
 import { JobCardView } from './components/JobCardView';
 import { ListeningHeader } from './components/ListeningHeader';
 import { PresetSimulatorBar } from './components/PresetSimulatorBar';
@@ -415,6 +416,20 @@ export function App() {
     });
   }, []);
 
+  const handleTestVocalSpeech = useCallback(() => {
+    const bins1 = synthesizeSpectrumBins('HUMAN_SPEECH', 1);
+    const bins2 = synthesizeSpectrumBins('HUMAN_SPEECH', 0);
+    const ctx = {
+      phase: engineStateRef.current.phase === 'CAPTURE' ? 'CONFIRMATION' : engineStateRef.current.phase,
+      isTtsSpeaking: true,
+      hasExpectedKeyword: true,
+      keywordMatched: 'confirm',
+    };
+    simClassifierRef.current.classifyFromBuffers(bins1, 48000, 2048, ctx);
+    const decision = simClassifierRef.current.classifyFromBuffers(bins2, 48000, 2048, ctx);
+    setAcousticDecision(decision);
+  }, []);
+
   const handleRunPreset = useCallback(
     async (preset: SimulationPreset) => {
       setIsRunningPreset(true);
@@ -611,8 +626,14 @@ export function App() {
     engineState.stableJobCardState.serviceChargeInr === null;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-50 pb-10">
-      <main className="mx-auto max-w-3xl px-3.5 pt-4 space-y-4">
+    <div className="relative min-h-screen bg-paper text-ink pb-12">
+      <InteractiveFieldBg
+        isListening={isListening}
+        isTtsSpeaking={engineState.instantaneousResponsePlan.status === 'SPEAKING'}
+        decision={acousticDecision}
+      />
+
+      <main className="relative z-10 mx-auto max-w-5xl px-3.5 sm:px-5 pt-4 space-y-4">
         <ListeningHeader
           isListening={isListening}
           micNotice={micNotice}
@@ -631,20 +652,28 @@ export function App() {
           warrantyCount={warrantyQueue.length}
         />
 
-        <AcousticBargeInMeter
-          decision={acousticDecision}
-          suppressedNoiseCount={telemetry.suppressedNoiseEvents}
-          validBargeInCount={telemetry.validBargeIns}
-          onInjectCompressorNoise={handleInjectCompressorNoise}
-        />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <div className="lg:col-span-7">
+            <JobCardView
+              jobCard={engineState.stableJobCardState}
+              phase={engineState.phase}
+              needsDisambiguation={engineState.needsDisambiguation}
+              onConfirmAndSend={handleConfirmAndSend}
+              onCancelBill={handleCancelBill}
+              onPatchSlot={(txt) => void handleManualUtterance(txt)}
+            />
+          </div>
 
-        <JobCardView
-          jobCard={engineState.stableJobCardState}
-          phase={engineState.phase}
-          needsDisambiguation={engineState.needsDisambiguation}
-          onConfirmAndSend={handleConfirmAndSend}
-          onCancelBill={handleCancelBill}
-        />
+          <div className="lg:col-span-5">
+            <AcousticBargeInMeter
+              decision={acousticDecision}
+              suppressedNoiseCount={telemetry.suppressedNoiseEvents}
+              validBargeInCount={telemetry.validBargeIns}
+              onInjectCompressorNoise={handleInjectCompressorNoise}
+              onTestVocalSpeech={handleTestVocalSpeech}
+            />
+          </div>
+        </div>
 
         <PresetSimulatorBar
           activePresetId={activePresetId}
