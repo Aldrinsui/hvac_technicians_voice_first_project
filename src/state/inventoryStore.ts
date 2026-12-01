@@ -1,12 +1,19 @@
 import type {
   CompletedJobCard,
   CustomLexiconEntry,
+  OfflineSyncRecord,
   StableJobCardState,
   TelemetryEvent,
   TelemetryState,
   VanInventoryItem,
   WarrantyClaim,
 } from '../types/dialogue';
+import {
+  clearOfflineSyncQueue,
+  enqueueSyncRecordsSync,
+  idbReadKv,
+  idbWriteKv,
+} from './offlineSyncDb';
 
 const STORAGE_KEYS = {
   INVENTORY: 'vayulog_van_inventory_v1',
@@ -109,6 +116,24 @@ function safeWriteJson<T>(key: string, value: T): void {
   } catch {
     // Ignore storage quota or private mode failures
   }
+  void idbWriteKv(key, value);
+}
+
+export async function hydrateStoresFromIndexedDb(): Promise<{
+  inventory: VanInventoryItem[] | null;
+  warrantyQueue: WarrantyClaim[] | null;
+  completedJobs: CompletedJobCard[] | null;
+  telemetry: TelemetryState | null;
+  customLexicon: CustomLexiconEntry[] | null;
+}> {
+  const [inventory, warrantyQueue, completedJobs, telemetry, customLexicon] = await Promise.all([
+    idbReadKv<VanInventoryItem[]>(STORAGE_KEYS.INVENTORY),
+    idbReadKv<WarrantyClaim[]>(STORAGE_KEYS.WARRANTY),
+    idbReadKv<CompletedJobCard[]>(STORAGE_KEYS.JOB_CARDS),
+    idbReadKv<TelemetryState>(STORAGE_KEYS.TELEMETRY),
+    idbReadKv<CustomLexiconEntry[]>(STORAGE_KEYS.LEXICON),
+  ]);
+  return { inventory, warrantyQueue, completedJobs, telemetry, customLexicon };
 }
 
 export function loadInventory(): VanInventoryItem[] {
@@ -202,6 +227,7 @@ export function commitJobCardSideEffects(
   deductedItems: string[];
   newClaim: WarrantyClaim | null;
   completedJob: CompletedJobCard;
+  syncQueue: OfflineSyncRecord[];
 } {
   const jobId = `VL-${Date.now().toString().slice(-6)}`;
   const deductedItems: string[] = [];
@@ -260,6 +286,45 @@ export function commitJobCardSideEffects(
   saveWarrantyQueue(nextClaims);
   saveCompletedJobs(nextJobs);
 
+  const now = Date.now();
+  const queuedRecords: OfflineSyncRecord[] = [
+    {
+      id: `sync_job_${jobId}`,
+      kind: 'JOB_COMMIT',
+      summary: `Job ${jobId} · ${jobCard.brand ?? 'AC'} ₹${jobCard.serviceChargeInr ?? 0}`,
+      payload: completedJob,
+      status: 'PENDING',
+      createdAt: now,
+      syncedAt: null,
+      retryCount: 0,
+    },
+  ];
+  if (deductedItems.length > 0) {
+    queuedRecords.push({
+      id: `sync_stk_${jobId}`,
+      kind: 'STOCK_DEDUCT',
+      summary: `Stock deducted (${deductedItems.join(', ')})`,
+      payload: { jobId, deductedItems },
+      status: 'PENDING',
+      createdAt: now,
+      syncedAt: null,
+      retryCount: 0,
+    });
+  }
+  if (newClaim) {
+    queuedRecords.push({
+      id: `sync_wty_${newClaim.id}`,
+      kind: 'WARRANTY_CLAIM',
+      summary: `Warranty ${newClaim.id} · ${newClaim.brand} ${newClaim.partReplaced}`,
+      payload: newClaim,
+      status: 'PENDING',
+      createdAt: now,
+      syncedAt: null,
+      retryCount: 0,
+    });
+  }
+  const syncQueue = enqueueSyncRecordsSync(queuedRecords);
+
   return {
     nextInventory,
     nextClaims,
@@ -267,6 +332,7 @@ export function commitJobCardSideEffects(
     deductedItems,
     newClaim,
     completedJob,
+    syncQueue,
   };
 }
 
@@ -306,6 +372,7 @@ export function resetAllLocalStores(): {
   saveWarrantyQueue(claims);
   saveCompletedJobs(jobs);
   saveTelemetry(telemetry);
+  void clearOfflineSyncQueue();
 
   return { inventory, claims, jobs, telemetry };
 }

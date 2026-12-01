@@ -1,15 +1,33 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, FileCheck2, Package, RotateCcw, Search, Shield, X } from 'lucide-react';
-import type { CompletedJobCard, VanInventoryItem, WarrantyClaim } from '../types/dialogue';
+import {
+  AlertTriangle,
+  CloudOff,
+  FileCheck2,
+  Package,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Shield,
+  X,
+} from 'lucide-react';
+import type {
+  CompletedJobCard,
+  OfflineSyncRecord,
+  VanInventoryItem,
+  WarrantyClaim,
+} from '../types/dialogue';
 
 interface VanInventoryDrawerProps {
   open: boolean;
   inventory: VanInventoryItem[];
   warrantyQueue: WarrantyClaim[];
   completedJobs: CompletedJobCard[];
+  syncQueue?: OfflineSyncRecord[];
+  isOnline?: boolean;
   onClose: () => void;
   onRestockItem: (id: string) => void;
   onSubmitClaim: (id: string) => void;
+  onSyncNow?: () => void;
   onResetStores: () => void;
 }
 
@@ -18,9 +36,12 @@ export const VanInventoryDrawer: React.FC<VanInventoryDrawerProps> = ({
   inventory,
   warrantyQueue,
   completedJobs,
+  syncQueue = [],
+  isOnline = true,
   onClose,
   onRestockItem,
   onSubmitClaim,
+  onSyncNow,
   onResetStores,
 }) => {
   const [query, setQuery] = useState('');
@@ -218,13 +239,66 @@ export const VanInventoryDrawer: React.FC<VanInventoryDrawerProps> = ({
           )}
         </div>
 
+        {/* Offline IndexedDB Sync Queue */}
+        <div className="mt-6">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <div className="flex items-center gap-1.5">
+              <CloudOff className="h-4 w-4 text-copper" />
+              <h3 className="text-xs font-bold uppercase tracking-wider text-ink-muted">
+                IndexedDB Sync Queue ({syncQueue.length})
+              </h3>
+            </div>
+            {onSyncNow && syncQueue.some((s) => s.status !== 'SYNCED') && (
+              <button
+                type="button"
+                disabled={!isOnline}
+                onClick={onSyncNow}
+                className="inline-flex items-center gap-1 rounded-md bg-copper hover:bg-copper/90 disabled:opacity-50 px-2.5 py-1 text-[11px] font-bold text-[#FCFBF8]"
+              >
+                <RefreshCw className="h-3 w-3" />
+                {isOnline ? 'Sync Now' : 'Waiting for 4G/5G'}
+              </button>
+            )}
+          </div>
+          {syncQueue.length === 0 ? (
+            <p className="rounded-lg border border-paper-border bg-paper-well/60 p-3 text-xs text-ink-subtle">
+              Sync queue empty. Offline job commits, stock deductions, and warranty claims queue here automatically.
+            </p>
+          ) : (
+            <div className="space-y-1.5 max-h-40 overflow-y-auto">
+              {syncQueue.slice(0, 8).map((rec) => (
+                <div
+                  key={rec.id}
+                  className="workbench-surface flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-[11px]"
+                >
+                  <div className="min-w-0">
+                    <span className="font-mono font-bold text-steel mr-1.5">{rec.kind}</span>
+                    <span className="text-ink truncate">{rec.summary}</span>
+                  </div>
+                  <span
+                    className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold shrink-0 ${
+                      rec.status === 'SYNCED'
+                        ? 'border-sage/35 bg-sage-soft text-sage'
+                        : rec.status === 'FAILED'
+                          ? 'border-rust/35 bg-rust-soft text-rust'
+                          : 'border-ochre/35 bg-ochre-soft text-ochre'
+                    }`}
+                  >
+                    {rec.status}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
         <button
           type="button"
           onClick={onResetStores}
           className="mt-6 flex w-full items-center justify-center gap-1.5 rounded-lg border border-rust/40 bg-rust-soft/75 hover:bg-rust-soft px-3 py-2.5 text-xs font-bold text-rust transition-colors"
         >
           <RotateCcw className="h-3.5 w-3.5" />
-          Reset LocalStorage Demo Data
+          Reset Offline IndexedDB &amp; Demo Data
         </button>
       </div>
     </div>

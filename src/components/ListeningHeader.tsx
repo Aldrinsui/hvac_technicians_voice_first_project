@@ -5,17 +5,21 @@ import {
   ChevronDown,
   ChevronUp,
   Globe,
+  Headphones,
   Keyboard,
   Mic,
   MicOff,
   Package,
   Radio,
+  RefreshCw,
   RotateCcw,
   Send,
   SlidersHorizontal,
   Sparkles,
   Volume2,
   VolumeX,
+  Wifi,
+  WifiOff,
   Zap,
 } from 'lucide-react';
 import {
@@ -51,11 +55,17 @@ interface ListeningHeaderProps {
   asrAdapterLabel?: string | null;
   ttsSource?: 'CACHE' | 'NEURAL_EDGE' | 'OS_NATURAL' | null;
   ttsCacheCount?: number;
+  isOnline?: boolean;
+  pendingSyncCount?: number;
+  pocketModeActive?: boolean;
+  headsetEventNotice?: string | null;
   shortcutsOpen: boolean;
   onToggleShortcuts: () => void;
   onUpdateVoiceSettings: (next: Partial<VoiceSettings>) => void;
   onTestVoice: () => void;
   onClearTtsCache?: () => void;
+  onTogglePocketMode?: () => void;
+  onSyncNow?: () => void;
   onToggleMic: () => void;
   onSimulateBargeIn: () => void;
   onOpenInventory: () => void;
@@ -146,11 +156,17 @@ const ListeningHeaderInner: React.FC<ListeningHeaderProps> = ({
   asrAdapterLabel,
   ttsSource,
   ttsCacheCount = 0,
+  isOnline = true,
+  pendingSyncCount = 0,
+  pocketModeActive = false,
+  headsetEventNotice,
   shortcutsOpen,
   onToggleShortcuts,
   onUpdateVoiceSettings,
   onTestVoice,
   onClearTtsCache,
+  onTogglePocketMode,
+  onSyncNow,
   onToggleMic,
   onSimulateBargeIn,
   onOpenInventory,
@@ -393,20 +409,76 @@ const ListeningHeaderInner: React.FC<ListeningHeaderProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onResetTurn}
-            title="New Job Card (Shortcut: R)"
-            className="flex items-center gap-1.5 rounded-lg border border-paper-border bg-paper-well/70 hover:bg-paper-well px-2.5 py-2 text-xs font-semibold text-ink-muted hover:text-ink transition-colors shrink-0"
-            aria-label="Reset current job card"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Reset</span>
-            <kbd className="hidden lg:inline-block rounded border border-paper-border bg-paper-card px-1 font-mono text-[9px] text-ink-subtle">
-              R
-            </kbd>
-          </button>
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {/* Offline-First Network & IndexedDB Sync Pill */}
+            <div className="flex items-center gap-1 rounded-lg border border-paper-border bg-paper-well/65 px-2 py-1.5 text-[11px] font-mono">
+              {isOnline ? (
+                <Wifi className="h-3.5 w-3.5 text-sage" />
+              ) : (
+                <WifiOff className="h-3.5 w-3.5 text-ochre" />
+              )}
+              <span className={isOnline ? 'text-sage font-semibold' : 'text-ochre font-bold'}>
+                {isOnline ? 'Online' : 'Offline'}
+              </span>
+              {pendingSyncCount > 0 && (
+                <>
+                  <span className="text-ink-subtle">·</span>
+                  <span className="font-bold text-copper">{pendingSyncCount} queued</span>
+                  {onSyncNow && isOnline && (
+                    <button
+                      type="button"
+                      onClick={onSyncNow}
+                      className="ml-0.5 inline-flex items-center gap-0.5 rounded bg-copper px-1.5 py-0.5 text-[10px] font-bold text-[#FCFBF8] hover:bg-copper/90"
+                      aria-label="Sync Offline Queue Now"
+                    >
+                      <RefreshCw className="h-2.5 w-2.5" />
+                      Sync
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+
+            {onTogglePocketMode && (
+              <button
+                type="button"
+                onClick={onTogglePocketMode}
+                title="Bluetooth Neckband / Pocket Mode (Play/Pause: Mic or Barge-In · Next: Confirm · Prev: Hold)"
+                aria-label="Toggle Bluetooth Neckband Pocket Mode"
+                className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-semibold transition-colors shrink-0 ${
+                  pocketModeActive
+                    ? 'border-steel bg-steel text-[#FCFBF8]'
+                    : 'border-paper-border bg-paper-card hover:bg-paper-well text-ink'
+                }`}
+              >
+                <Headphones className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">
+                  {pocketModeActive ? 'Neckband ON' : 'Neckband'}
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onResetTurn}
+              title="New Job Card (Shortcut: R)"
+              className="flex items-center gap-1.5 rounded-lg border border-paper-border bg-paper-well/70 hover:bg-paper-well px-2.5 py-2 text-xs font-semibold text-ink-muted hover:text-ink transition-colors shrink-0"
+              aria-label="Reset current job card"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Reset</span>
+              <kbd className="hidden lg:inline-block rounded border border-paper-border bg-paper-card px-1 font-mono text-[9px] text-ink-subtle">
+                R
+              </kbd>
+            </button>
+          </div>
         </div>
+
+        {headsetEventNotice && (
+          <div className="mt-2.5 rounded-lg border border-steel/30 bg-steel-soft/75 px-3 py-1.5 text-[11px] font-mono font-medium text-steel">
+            {headsetEventNotice}
+          </div>
+        )}
 
         {/* Indian Language Bar: English (Primary) + All Regional Indian Languages (Receiving & Speaking) */}
         <div className="mt-3 rounded-lg border border-paper-border bg-paper-well/55 p-2.5">

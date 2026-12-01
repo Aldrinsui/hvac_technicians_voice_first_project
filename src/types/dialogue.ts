@@ -227,3 +227,17 @@ export interface CompletedJobCard {
   completedAt: number;
   receiptText: string;
 }
+
+export type OfflineSyncKind = 'JOB_COMMIT' | 'STOCK_DEDUCT' | 'WARRANTY_CLAIM';
+export type OfflineSyncStatus = 'PENDING' | 'SYNCED' | 'FAILED';
+
+export interface OfflineSyncRecord {
+  id: string;
+  kind: OfflineSyncKind;
+  summary: string;
+  payload: unknown;
+  status: OfflineSyncStatus;
+  createdAt: number;
+  syncedAt: number | null;
+  retryCount: number;
+}

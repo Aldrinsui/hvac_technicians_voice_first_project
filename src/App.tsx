@@ -22,6 +22,7 @@ import {
 import {
   appendTelemetryEvent,
   commitJobCardSideEffects,
+  hydrateStoresFromIndexedDb,
   loadCompletedJobs,
   loadCustomLexicon,
   loadInventory,
@@ -33,6 +34,11 @@ import {
   saveTelemetry,
   saveWarrantyQueue,
 } from './state/inventoryStore';
+import {
+  flushOfflineSyncQueue,
+  loadSyncQueueFromDb,
+  loadSyncQueueSync,
+} from './state/offlineSyncDb';
 import type {
   AsrCorrectionResult,
   BargeInDecision,
@@ -42,11 +48,13 @@ import type {
   IncrementalBufferSnapshot,
   NameplateParseResult,
   NBestHypothesis,
+  OfflineSyncRecord,
   SlotName,
   TelemetryState,
   VanInventoryItem,
   WarrantyClaim,
 } from './types/dialogue';
+import { BluetoothHeadsetController } from './voice/bluetoothHeadset';
 import {
   BARGE_IN_THRESHOLD,
   ContextualBargeInClassifier,
@@ -159,6 +167,13 @@ export function App() {
   const [ttsSource, setTtsSource] = useState<'CACHE' | 'NEURAL_EDGE' | 'OS_NATURAL' | null>(null);
   const [ttsCacheCount, setTtsCacheCount] = useState(0);
   const [isCalibratingSite, setIsCalibratingSite] = useState(false);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [syncQueue, setSyncQueue] = useState<OfflineSyncRecord[]>(() => loadSyncQueueSync());
+  const [pocketModeActive, setPocketModeActive] = useState(false);
+  const [headsetEventNotice, setHeadsetEventNotice] = useState<string | null>(null);
+  const headsetControllerRef = useRef<BluetoothHeadsetController | null>(null);
   const [dspTelemetry, setDspTelemetry] = useState<DspTelemetrySnapshot>({
     workletActive: false,
     echoCancellationErleDb: 0,
@@ -194,11 +209,19 @@ export function App() {
     setInventory(result.nextInventory);
     setWarrantyQueue(result.nextClaims);
     setCompletedJobs(result.nextJobs);
+    setSyncQueue(result.syncQueue);
     setReceiptModalData({
       completedJob: result.completedJob,
       deductedItems: result.deductedItems,
       warrantyClaim: result.newClaim,
     });
+
+    const isCurrentlyOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+    if (isCurrentlyOnline) {
+      void flushOfflineSyncQueue({ isOnline: true }).then((syncRes) => {
+        setSyncQueue(syncRes.queue);
+      });
+    }
 
     setTelemetry((prev) => {
       const nextCompleted = prev.completedTasks + 1;
@@ -508,6 +531,41 @@ export function App() {
         )
       );
     });
+  }, []);
+
+  const handleSyncNow = useCallback(() => {
+    void flushOfflineSyncQueue({ isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true }).then(
+      (res) => {
+        setSyncQueue(res.queue);
+        if (res.syncedCount > 0) {
+          setTelemetry((prev) =>
+            appendTelemetryEvent(
+              prev,
+              'Offline Sync',
+              `Synced ${res.syncedCount} queued IndexedDB record(s) over network.`,
+              'success'
+            )
+          );
+        }
+      }
+    );
+  }, []);
+
+  const handleTogglePocketMode = useCallback(() => {
+    const controller = headsetControllerRef.current;
+    if (!controller) return;
+    if (controller.isPocketModeActive()) {
+      controller.disablePocketMode();
+      setPocketModeActive(false);
+      setHeadsetEventNotice(null);
+    } else {
+      void controller.enablePocketMode().then((ok) => {
+        setPocketModeActive(ok);
+        setHeadsetEventNotice(
+          'Pocket Neckband Mode ON · Play/Pause: Mic or Barge-In · Next: Confirm · Prev: Hold'
+        );
+      });
+    }
   }, []);
 
   const triggerSimulatedBargeIn = useCallback((utteranceHint = 'Change gas to 120 PSI') => {
@@ -1001,6 +1059,104 @@ export function App() {
     isRunningPreset,
   ]);
 
+  const pendingSyncCount = useMemo(
+    () => syncQueue.filter((item) => item.status !== 'SYNCED').length,
+    [syncQueue]
+  );
+
+  // Hydrate IndexedDB stores & sync queue on boot + auto-flush when back on 4G/5G
+  useEffect(() => {
+    let active = true;
+    void hydrateStoresFromIndexedDb().then((hydrated) => {
+      if (!active) return;
+      if (hydrated.inventory && hydrated.inventory.length > 0) setInventory(hydrated.inventory);
+      if (hydrated.warrantyQueue) setWarrantyQueue(hydrated.warrantyQueue);
+      if (hydrated.completedJobs) setCompletedJobs(hydrated.completedJobs);
+      if (hydrated.telemetry) setTelemetry(hydrated.telemetry);
+      if (hydrated.customLexicon) setCustomLexicon(hydrated.customLexicon);
+    });
+    void loadSyncQueueFromDb().then((q) => {
+      if (active) setSyncQueue(q);
+    });
+
+    if (typeof window === 'undefined') return () => { active = false; };
+
+    const onOnline = () => {
+      setIsOnline(true);
+      handleSyncNow();
+    };
+    const onOffline = () => {
+      setIsOnline(false);
+    };
+    const onSwMessage = (evt: MessageEvent) => {
+      if ((evt.data as { type?: string } | null)?.type === 'VAYULOG_FLUSH_SYNC_QUEUE') {
+        handleSyncNow();
+      }
+    };
+
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    navigator.serviceWorker?.addEventListener?.('message', onSwMessage);
+
+    return () => {
+      active = false;
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      navigator.serviceWorker?.removeEventListener?.('message', onSwMessage);
+    };
+  }, [handleSyncNow]);
+
+  // Attach Bluetooth Neckband / MediaSession Hardware Controller
+  useEffect(() => {
+    const controller = new BluetoothHeadsetController({
+      isTtsSpeaking: () => engineStateRef.current.instantaneousResponsePlan.status === 'SPEAKING',
+      onToggleMic: handleToggleMic,
+      onBargeIn: () => triggerSimulatedBargeIn('Change'),
+      onConfirm: () => {
+        const cur = engineStateRef.current;
+        if (
+          cur.stableJobCardState.brand !== null &&
+          cur.stableJobCardState.pressurePsi !== null &&
+          cur.stableJobCardState.serviceChargeInr !== null &&
+          (cur.phase === 'CONFIRMATION' || cur.phase === 'CONFIGURATION' || cur.phase === 'FINAL_COMMIT')
+        ) {
+          void processUtterancePipeline([{ rank: 1, confidence: 0.96, transcript: 'Confirm' }], 0.96);
+        }
+      },
+      onCancelOrHold: () => {
+        const cur = engineStateRef.current;
+        if (cur.phase === 'CONFIRMATION' || cur.phase === 'FINAL_COMMIT') {
+          void processUtterancePipeline([{ rank: 1, confidence: 0.96, transcript: 'Cancel' }], 0.96);
+        } else if (isListening) {
+          speechControllerRef.current?.stopListening();
+        }
+      },
+      onButtonEvent: (actionLabel) => {
+        setHeadsetEventNotice(actionLabel);
+      },
+    });
+    headsetControllerRef.current = controller;
+    controller.attach();
+    return () => {
+      controller.detach();
+      headsetControllerRef.current = null;
+    };
+  }, [handleToggleMic, isListening, processUtterancePipeline, triggerSimulatedBargeIn]);
+
+  // Keep MediaSession display metadata synced with current HVAC job card & phase
+  useEffect(() => {
+    const card = engineState.stableJobCardState;
+    const summary =
+      [card.brand, card.tonnage, card.pressurePsi ? `${card.pressurePsi} PSI` : null]
+        .filter(Boolean)
+        .join(' · ') || 'Ready for voice log';
+    headsetControllerRef.current?.updateMetadata(
+      `VayuLog · ${engineState.phase}`,
+      summary,
+      isListening || engineState.instantaneousResponsePlan.status === 'SPEAKING'
+    );
+  }, [engineState.phase, engineState.stableJobCardState, engineState.instantaneousResponsePlan.status, isListening]);
+
   const inventoryLowCount = useMemo(
     () => inventory.filter((item) => item.quantity <= item.minThreshold).length,
     [inventory]
@@ -1034,11 +1190,17 @@ export function App() {
           asrAdapterLabel={asrAdapterLabel}
           ttsSource={ttsSource}
           ttsCacheCount={ttsCacheCount}
+          isOnline={isOnline}
+          pendingSyncCount={pendingSyncCount}
+          pocketModeActive={pocketModeActive}
+          headsetEventNotice={headsetEventNotice}
           shortcutsOpen={shortcutsOpen}
           onToggleShortcuts={handleToggleShortcuts}
           onUpdateVoiceSettings={handleUpdateVoiceSettings}
           onTestVoice={handleTestVoice}
           onClearTtsCache={handleClearTtsCache}
+          onTogglePocketMode={handleTogglePocketMode}
+          onSyncNow={handleSyncNow}
           onToggleMic={handleToggleMic}
           onSimulateBargeIn={handleSimulateBargeIn}
           onOpenInventory={handleOpenInventory}
@@ -1101,6 +1263,8 @@ export function App() {
         inventory={inventory}
         warrantyQueue={warrantyQueue}
         completedJobs={completedJobs}
+        syncQueue={syncQueue}
+        isOnline={isOnline}
         onClose={() => setIsInventoryOpen(false)}
         onRestockItem={(id) => {
           const next = inventory.map((item) =>
@@ -1116,12 +1280,14 @@ export function App() {
           setWarrantyQueue(next);
           saveWarrantyQueue(next);
         }}
+        onSyncNow={handleSyncNow}
         onResetStores={() => {
           const fresh = resetAllLocalStores();
           setInventory(fresh.inventory);
           setWarrantyQueue(fresh.claims);
           setCompletedJobs(fresh.jobs);
           setTelemetry(fresh.telemetry);
+          setSyncQueue([]);
         }}
       />
 

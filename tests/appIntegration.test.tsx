@@ -214,5 +214,17 @@ describe('VayuLog App Integration & UI Controls', () => {
 
     expect(screen.getByText('183V-CZT3')).toBeInTheDocument();
     expect(screen.getByText('VLT2509R328841')).toBeInTheDocument();
+
+    // 4. Bluetooth Neckband Pocket Mode & IndexedDB Sync Queue visibility
+    const neckbandBtn = screen.getByRole('button', {
+      name: /Toggle Bluetooth Neckband Pocket Mode/i,
+    });
+    fireEvent.click(neckbandBtn);
+    await waitFor(() => {
+      expect(screen.getByText(/Pocket Neckband Mode ON/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Open Van Stock and Warranty Queue/i }));
+    expect(screen.getByText(/IndexedDB Sync Queue/i)).toBeInTheDocument();
   });
 });
