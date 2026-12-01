@@ -3,6 +3,7 @@ import type {
   BargeInContext,
   BargeInDecision,
 } from '../types/dialogue';
+import { normalizeIndianRegionalText } from '../data/indianLanguages';
 
 /**
  * Module 2: Contextual Acoustic Barge-In Classifier (Rooftop Noise vs. Intentional Speech)
@@ -54,7 +55,7 @@ export function detectExpectedBargeInKeyword(transcript: string): {
   hasExpectedKeyword: boolean;
   keywordMatched: string | null;
 } {
-  const lower = transcript.toLowerCase();
+  const lower = normalizeIndianRegionalText(transcript).toLowerCase();
   for (const kw of BARGE_IN_KEYWORDS) {
     const regex = new RegExp(`\\b${kw}\\b`, 'i');
     if (regex.test(lower)) {

@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Activity,
   ChevronDown,
   ChevronUp,
+  Globe,
   Keyboard,
   Mic,
   MicOff,
@@ -15,6 +16,11 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-react';
+import {
+  getIndianLanguageProfile,
+  INDIAN_LANGUAGES,
+  type IndianLanguageCode,
+} from '../data/indianLanguages';
 import type {
   AsrCorrectionResult,
   DialoguePhase,
@@ -78,13 +84,6 @@ const FSM_STEPS: { phase: DialoguePhase; num: string; short: string }[] = [
   { phase: 'FINAL_COMMIT', num: '04', short: 'Commit' },
 ];
 
-const QUICK_VOICE_CHIPS = [
-  { label: 'Confirm', phrase: 'Confirm' },
-  { label: 'Gas 120 PSI', phrase: 'Change gas to 120 PSI' },
-  { label: '₹2,200 Cash', phrase: 'Service charge 2200 Cash' },
-  { label: 'Cancel', phrase: 'Cancel' },
-];
-
 const GENDER_OPTIONS: Array<{ id: VoiceGenderMode; label: string }> = [
   { id: 'female', label: 'Female' },
   { id: 'male', label: 'Male' },
@@ -95,6 +94,7 @@ const SPEED_OPTIONS = [0.9, 1.05, 1.2, 1.35];
 
 const SHORTCUT_ITEMS = [
   { key: 'M', desc: 'Toggle Hands-Free Mic' },
+  { key: 'L', desc: 'Cycle Indian Language' },
   { key: 'B', desc: 'Simulate Barge-In Interrupt' },
   { key: 'C', desc: 'Confirm & Send Receipt' },
   { key: 'N', desc: 'Test Compressor Spike' },
@@ -104,6 +104,17 @@ const SHORTCUT_ITEMS = [
   { key: 'R', desc: 'Reset Current Job Card' },
   { key: '?', desc: 'Toggle Shortcuts Help' },
   { key: 'Esc', desc: 'Close Drawers / Blur Input' },
+];
+
+const FEATURED_LANG_CODES: IndianLanguageCode[] = [
+  'en-IN',
+  'hi-IN',
+  'ta-IN',
+  'te-IN',
+  'kn-IN',
+  'ml-IN',
+  'mr-IN',
+  'bn-IN',
 ];
 
 const ListeningHeaderInner: React.FC<ListeningHeaderProps> = ({
@@ -135,6 +146,22 @@ const ListeningHeaderInner: React.FC<ListeningHeaderProps> = ({
 
   const phaseStyle = PHASE_STYLES[phase];
   const isTtsSpeaking = responsePlan.status === 'SPEAKING';
+  const activeLang = useMemo(
+    () => getIndianLanguageProfile(voiceSettings.language),
+    [voiceSettings.language]
+  );
+
+  const sortedVoices = useMemo(() => {
+    const targetPrefix = voiceSettings.language.toLowerCase().split('-')[0];
+    return [...availableVoices].sort((a, b) => {
+      const aMatch = a.lang.toLowerCase().startsWith(targetPrefix) ? 1 : 0;
+      const bMatch = b.lang.toLowerCase().startsWith(targetPrefix) ? 1 : 0;
+      if (aMatch !== bMatch) return bMatch - aMatch;
+      const aIn = a.lang.toLowerCase().endsWith('-in') ? 1 : 0;
+      const bIn = b.lang.toLowerCase().endsWith('-in') ? 1 : 0;
+      return bIn - aIn;
+    });
+  }, [availableVoices, voiceSettings.language]);
 
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -310,7 +337,9 @@ const ListeningHeaderInner: React.FC<ListeningHeaderProps> = ({
                   {phaseStyle.label}
                 </span>
                 <span className="text-[11px] font-mono font-medium text-ink-muted">
-                  {isListening ? 'MIC ACTIVE (en-IN)' : 'STANDBY / PRESETS'}
+                  {isListening
+                    ? `MIC ACTIVE (${activeLang.code})`
+                    : `STANDBY · ${activeLang.code}`}
                 </span>
                 <kbd className="hidden sm:inline-block rounded border border-paper-border bg-paper-well px-1.5 py-0.5 font-mono text-[10px] text-ink-subtle">
                   M: Mic
@@ -318,8 +347,8 @@ const ListeningHeaderInner: React.FC<ListeningHeaderProps> = ({
               </div>
               <p className="text-xs text-ink-muted">
                 {isListening
-                  ? 'Speak Tanglish, Hinglish, or English—hands-free.'
-                  : 'Tap Mic (or press M) for voice, tap a quick chip, or run presets 1–4.'}
+                  ? `Receiving & speaking in ${activeLang.name} (${activeLang.nativeName}) + English.`
+                  : 'Tap Mic (or press M), pick an Indian language below, or run presets 1–4.'}
               </p>
             </div>
           </div>
@@ -339,12 +368,71 @@ const ListeningHeaderInner: React.FC<ListeningHeaderProps> = ({
           </button>
         </div>
 
-        {/* Interactive Quick Voice Command Chips */}
+        {/* Indian Language Bar: English (Primary) + All Regional Indian Languages (Receiving & Speaking) */}
+        <div className="mt-3 rounded-lg border border-paper-border bg-paper-well/55 p-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-ink">
+              <Globe className="h-3.5 w-3.5 text-copper shrink-0" />
+              <span>Voice Receive &amp; Speak Language</span>
+              <span className="rounded border border-paper-border bg-paper-card px-1.5 py-0.5 font-mono text-[10px] font-semibold text-steel">
+                {activeLang.isPrimary ? 'Primary' : 'Regional Secondary'}
+              </span>
+              <kbd className="hidden lg:inline-block rounded border border-paper-border bg-paper-card px-1 font-mono text-[9px] text-ink-subtle">
+                L
+              </kbd>
+            </div>
+
+            <select
+              value={voiceSettings.language}
+              onChange={(e) =>
+                onUpdateVoiceSettings({
+                  language: e.target.value as IndianLanguageCode,
+                  voiceURI: null,
+                })
+              }
+              aria-label="Select Indian Voice Language"
+              className="rounded-md border border-paper-border bg-paper-card px-2 py-1 text-xs font-semibold text-ink focus:border-copper focus:outline-none"
+            >
+              {INDIAN_LANGUAGES.map((lang) => (
+                <option key={lang.code} value={lang.code}>
+                  {lang.nativeName} · {lang.name} ({lang.code})
+                  {lang.isPrimary ? ' ★ Primary' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {FEATURED_LANG_CODES.map((code) => {
+              const lang = getIndianLanguageProfile(code);
+              const selected = voiceSettings.language === code;
+              return (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() =>
+                    onUpdateVoiceSettings({ language: code, voiceURI: null })
+                  }
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                    selected
+                      ? 'border-copper bg-copper text-[#FCFBF8]'
+                      : 'border-paper-border bg-paper-card text-ink hover:border-copper/60'
+                  }`}
+                >
+                  <span>{lang.isPrimary ? 'English' : lang.nativeName}</span>
+                  <span className="font-mono text-[9px] opacity-80">{lang.shortTag}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Interactive Quick Voice Command Chips (Localized to active language) */}
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
           <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-ink-subtle mr-1">
             Quick Say:
           </span>
-          {QUICK_VOICE_CHIPS.map((chip) => (
+          {activeLang.quickChips.map((chip) => (
             <button
               key={chip.label}
               type="button"
@@ -606,7 +694,7 @@ const ListeningHeaderInner: React.FC<ListeningHeaderProps> = ({
                   <option value="">
                     Auto ({voiceSettings.genderMode === 'female' ? 'Female priority' : voiceSettings.genderMode === 'male' ? 'Male priority' : 'System default'})
                   </option>
-                  {availableVoices.map((v) => (
+                  {sortedVoices.map((v) => (
                     <option key={v.voiceURI} value={v.voiceURI}>
                       {v.name} ({v.lang})
                     </option>

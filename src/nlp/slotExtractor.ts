@@ -6,6 +6,7 @@ import type {
   SlotName,
   StableJobCardState,
 } from '../types/dialogue';
+import { normalizeIndianRegionalText } from '../data/indianLanguages';
 
 /**
  * Module 6: Task-Oriented Slot-Filling & Targeted Slice Recovery
@@ -62,7 +63,7 @@ export function extractSlotsDeterministic(
   asrConfidence = 0.92,
   currentPhase: DialoguePhase = 'CAPTURE'
 ): SlotExtractionResult {
-  const cleaned = text.trim();
+  const cleaned = normalizeIndianRegionalText(text);
   const lower = cleaned.toLowerCase();
 
   const slots: SlotExtractionResult['slots'] = {};

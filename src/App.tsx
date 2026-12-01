@@ -5,6 +5,11 @@ import {
   synthesizeSpectrumBins,
   type SimulationPreset,
 } from './data/testPresets';
+import {
+  getIndianLanguageProfile,
+  INDIAN_LANGUAGES,
+  type IndianLanguageCode,
+} from './data/indianLanguages';
 import { correctAsrNBest } from './nlp/asrErrorCorrection';
 import { computeSlotFillingF1, extractSlotsWithFallback } from './nlp/slotExtractor';
 import {
@@ -126,6 +131,8 @@ export function App() {
   const [isTelemetryOpen, setIsTelemetryOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [voiceSettings, setVoiceSettings] = useState<VoiceSettings>(() => loadVoiceSettings());
+  const voiceLanguageRef = useRef<IndianLanguageCode>(voiceSettings.language);
+  voiceLanguageRef.current = voiceSettings.language;
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>(() =>
     SpeechController.getAvailableVoices()
   );
@@ -201,8 +208,13 @@ export function App() {
         currentEngine.phase
       );
 
-      // Module 5: 4-Phase FSM Transition
-      const outcome = processTurnInDialogueEngine(currentEngine, extraction, asrConfidence);
+      // Module 5: 4-Phase FSM Transition (localized TTS in selected Indian language)
+      const outcome = processTurnInDialogueEngine(
+        currentEngine,
+        extraction,
+        asrConfidence,
+        voiceLanguageRef.current
+      );
       setEngineState(outcome.state);
       engineStateRef.current = outcome.state;
 
@@ -402,9 +414,8 @@ export function App() {
   }, []);
 
   const handleTestVoice = useCallback(() => {
-    speechControllerRef.current?.speak(
-      'VayuLog ready. Logged LG 1.5 Ton, R32 115 PSI, ₹1,800 UPI.'
-    );
+    const profile = getIndianLanguageProfile(voiceLanguageRef.current);
+    speechControllerRef.current?.speak(profile.sampleTtsText);
   }, []);
 
   const triggerSimulatedBargeIn = useCallback((utteranceHint = 'Change gas to 120 PSI') => {
@@ -731,6 +742,13 @@ export function App() {
       if (key === 'm') {
         e.preventDefault();
         handleToggleMic();
+      } else if (key === 'l') {
+        e.preventDefault();
+        setVoiceSettings((prev) => {
+          const idx = INDIAN_LANGUAGES.findIndex((l) => l.code === prev.language);
+          const nextLang = INDIAN_LANGUAGES[(idx + 1) % INDIAN_LANGUAGES.length].code;
+          return { ...prev, language: nextLang, voiceURI: null };
+        });
       } else if (key === 'b') {
         e.preventDefault();
         handleSimulateBargeIn();

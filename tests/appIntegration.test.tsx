@@ -119,4 +119,49 @@ describe('VayuLog App Integration & UI Controls', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByText(/Field Keyboard Shortcuts/i)).not.toBeInTheDocument();
   });
+
+  it('supports Indian regional languages for both receiving ASR scripts and speaking localized TTS', async () => {
+    render(<App />);
+
+    // Default is Primary en-IN
+    expect(screen.getByText('Primary')).toBeInTheDocument();
+
+    // Switch to Tamil (ta-IN) via dropdown
+    const langSelect = screen.getByLabelText(/Select Indian Voice Language/i);
+    fireEvent.change(langSelect, { target: { value: 'ta-IN' } });
+
+    expect(screen.getByText(/Regional Secondary/i)).toBeInTheDocument();
+    expect(screen.getByText(/STANDBY · ta-IN/i)).toBeInTheDocument();
+
+    // Send Tamil script utterance with native/mixed terms
+    const input = screen.getByPlaceholderText(/Speak or type test phrase/i);
+    fireEvent.change(input, {
+      target: { value: 'எல்ஜி 1.5 டன் ஸ்ப்ளிட் ஏசி ஆர்32 115 பிஎஸ்ஐ கெப்பாசிட்டர் 1800 ஜிபே' },
+    });
+    fireEvent.submit(input.closest('form')!);
+
+    await waitFor(
+      () => {
+        expect(screen.getByText(/LG · 1\.5 Ton/i)).toBeInTheDocument();
+        expect(screen.getByText(/R32 · 115 PSI/i)).toBeInTheDocument();
+        expect(screen.getByText(/பதிவு:/i)).toBeInTheDocument();
+      },
+      { timeout: 3000 }
+    );
+
+    // Switch to Hindi (hi-IN) and verify Devanagari numerals & Hindi TTS
+    fireEvent.change(langSelect, { target: { value: 'hi-IN' } });
+    fireEvent.change(input, {
+      target: { value: 'गैस १२० पीएसआई बदलो' },
+    });
+    fireEvent.submit(input.closest('form')!);
+
+    await waitFor(
+      () => {
+        expect(screen.getByText(/R32 · 120 PSI/i)).toBeInTheDocument();
+        expect(screen.getByText(/अपडेट हो गया/i)).toBeInTheDocument();
+      },
+      { timeout: 3000 }
+    );
+  });
 });

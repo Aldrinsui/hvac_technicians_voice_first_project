@@ -1,4 +1,5 @@
 import type { EndpointingDecision } from '../types/dialogue';
+import { normalizeIndianRegionalText } from '../data/indianLanguages';
 
 /**
  * Module 3: Dynamic Turn-Taking & Syntactic Endpointing
@@ -29,7 +30,7 @@ const INCOMPLETE_PHRASE_PATTERNS: Array<{ pattern: RegExp; label: string }> = [
   { pattern: /\bchange\s+gas\s+to$/i, label: 'change gas to' },
   { pattern: /\bpaid(?:\s+via|\s+by)?$/i, label: 'paid' },
   { pattern: /\b(?:to|for|via|with|at|by|from|into|of)$/i, label: 'preposition' },
-  { pattern: /\b(?:and|or|but|then|aana|aur|phir|apparam|pinne)$/i, label: 'conjunction' },
+  { pattern: /\b(?:and|or|but|then|aana|aur|phir|apparam|pinne|ani|tar|lekin|magar)\b$/i, label: 'conjunction' },
   { pattern: /\b(?:capacitor|kapasitar|relay|gas|pressure|amount|charge|brand|tonnage)$/i, label: 'dangling slot noun' },
   // Bare number without unit (e.g. "115", "1800", "1.5") at end of utterance
   { pattern: /(?:^|\s)\d+(?:\.\d+)?$/i, label: 'number without unit' },
@@ -38,13 +39,14 @@ const INCOMPLETE_PHRASE_PATTERNS: Array<{ pattern: RegExp; label: string }> = [
 const COMPLETE_PHRASE_PATTERNS: Array<{ pattern: RegExp; label: string }> = [
   { pattern: /\b(?:via\s+)?(?:gpay|google\s*pay|upi|phonepe|paytm|cash|card)$/i, label: 'payment closure' },
   { pattern: /\b\d+(?:\.\d+)?\s*(?:psi|bar|ton|tons|rupees|inr|rs)$/i, label: 'number + unit' },
-  { pattern: /\b(?:confirm|confirmed|send|cancel|aama|haan|ok|okay|done|yes|no|nahi|illai)$/i, label: 'explicit turn closure' },
-  { pattern: /\b(?:pannanga|pannen|maathinen|kiya|kardiya|kar\s*diya|hogaya|ho\s*gaya|replaced|logged)$/i, label: 'code-mixed verb closure' },
+  { pattern: /\b(?:confirm|confirmed|send|cancel|aama|haan|sari|howdu|athe|ho|hoy|theek|ok|okay|done|yes|no|nahi|illai|ledu|illa|nako)$/i, label: 'explicit turn closure' },
+  { pattern: /\b(?:pannanga|pannen|maathinen|kiya|kardiya|kar\s*diya|hogaya|ho\s*gaya|cheppandi|maadi|cheythu|replaced|logged)$/i, label: 'code-mixed verb closure' },
   { pattern: /\b(?:split\s+ac|window\s+ac|inverter(?:\s+ac)?|warranty(?:\s+claim)?)$/i, label: 'complete noun phrase' },
 ];
 
 export function evaluateSyntacticEndpointing(transcript: string): EndpointingDecision {
-  const cleaned = transcript.trim().replace(/[.,!?]+$/, '').trim();
+  const normalized = normalizeIndianRegionalText(transcript);
+  const cleaned = normalized.replace(/[.,!?]+$/, '').trim();
 
   if (!cleaned) {
     return {

@@ -1,4 +1,5 @@
 import type { AsrCorrectionResult, NBestHypothesis } from '../types/dialogue';
+import { normalizeIndianDigits, normalizeIndianRegionalText } from '../data/indianLanguages';
 
 /**
  * Module 4: N-Best Generative ASR Error Correction (Indian Accents & Code-Mixing)
@@ -132,7 +133,7 @@ export function applyPhoneticDictionary(text: string): {
   normalized: string;
   replacements: Array<{ from: string; to: string }>;
 } {
-  let current = text.trim();
+  let current = normalizeIndianRegionalText(text);
   const replacements: Array<{ from: string; to: string }> = [];
 
   for (const rule of PHONETIC_ICM_DICTIONARY) {
@@ -179,9 +180,11 @@ export function isLengthAndNumberPreserved(source: string, candidate: string): b
   }
 
   // Every multi-digit number in source must still exist in candidate (unless normalized from words)
-  const srcNumbers = source.match(/\b\d+(?:\.\d+)?\b/g) ?? [];
+  const normSource = normalizeIndianDigits(source);
+  const normCandidate = normalizeIndianDigits(candidate);
+  const srcNumbers = normSource.match(/\b\d+(?:\.\d+)?\b/g) ?? [];
   for (const num of srcNumbers) {
-    if (!candidate.includes(num)) {
+    if (!normCandidate.includes(num)) {
       return false;
     }
   }

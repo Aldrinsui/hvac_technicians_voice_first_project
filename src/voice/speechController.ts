@@ -5,6 +5,7 @@ import type {
   IncrementalBufferSnapshot,
   NBestHypothesis,
 } from '../types/dialogue';
+import type { IndianLanguageCode } from '../data/indianLanguages';
 import { IncrementalStabilityBuffer } from './incrementalBuffer';
 import {
   ContextualBargeInClassifier,
@@ -50,6 +51,7 @@ type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 export type VoiceGenderMode = 'auto' | 'female' | 'male';
 
 export interface VoiceSettings {
+  language: IndianLanguageCode;
   genderMode: VoiceGenderMode;
   voiceURI: string | null;
   rate: number;
@@ -57,6 +59,7 @@ export interface VoiceSettings {
 }
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
+  language: 'en-IN',
   genderMode: 'female',
   voiceURI: null,
   rate: 1.05,
@@ -111,14 +114,22 @@ const MALE_VOICE_HINTS = [
   'google uk english male',
 ];
 
-function scoreVoiceMatch(voice: SpeechSynthesisVoice, gender: VoiceGenderMode): number {
+function scoreVoiceMatch(
+  voice: SpeechSynthesisVoice,
+  gender: VoiceGenderMode,
+  targetLang: IndianLanguageCode
+): number {
   const name = voice.name.toLowerCase();
   const lang = voice.lang.toLowerCase();
+  const targetLower = targetLang.toLowerCase();
+  const targetPrefix = targetLower.split('-')[0];
   let score = 0;
 
-  if (lang === 'en-in') score += 40;
-  else if (lang.startsWith('en-')) score += 20;
-  else if (lang.startsWith('hi-')) score += 12;
+  if (lang === targetLower) score += 100;
+  else if (lang.startsWith(`${targetPrefix}-`) || lang === targetPrefix) score += 80;
+  else if (lang === 'en-in') score += 35;
+  else if (lang.endsWith('-in')) score += 25;
+  else if (lang.startsWith('en-')) score += 12;
 
   if (gender === 'female') {
     if (FEMALE_VOICE_HINTS.some((h) => name.includes(h))) score += 50;
@@ -153,7 +164,7 @@ export function selectSpeechVoice(
   }
 
   const ranked = [...voices]
-    .map((v) => ({ v, score: scoreVoiceMatch(v, settings.genderMode) }))
+    .map((v) => ({ v, score: scoreVoiceMatch(v, settings.genderMode, settings.language) }))
     .sort((a, b) => b.score - a.score);
 
   const best = ranked[0]?.v ?? null;
@@ -274,7 +285,7 @@ export class SpeechController {
     }
 
     const rec = new RecognitionCtor();
-    rec.lang = 'en-IN';
+    rec.lang = this.voiceSettings.language || 'en-IN';
     rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 5;
@@ -374,9 +385,19 @@ export class SpeechController {
   }
 
   public setVoiceSettings(next: VoiceSettings): void {
+    const prevLang = this.voiceSettings.language;
     this.voiceSettings = { ...next };
     if (next.muted && this.isTtsSpeaking) {
       this.cancelTts();
+    }
+    if (prevLang !== next.language && this.isListening && this.recognition) {
+      this.recognition.lang = next.language;
+      try {
+        // Restart recognition session cleanly so Web Speech API binds the new regional locale
+        this.recognition.abort();
+      } catch {
+        // onend handler restarts automatically
+      }
     }
   }
 
@@ -405,9 +426,9 @@ export class SpeechController {
 
     if (chosen.voice) {
       utterance.voice = chosen.voice;
-      utterance.lang = chosen.voice.lang || 'en-IN';
+      utterance.lang = chosen.voice.lang || this.voiceSettings.language;
     } else {
-      utterance.lang = 'en-IN';
+      utterance.lang = this.voiceSettings.language || 'en-IN';
     }
     utterance.rate = this.voiceSettings.rate || 1.05;
     utterance.pitch = chosen.pitch;

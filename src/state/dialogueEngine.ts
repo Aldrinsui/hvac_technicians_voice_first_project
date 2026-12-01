@@ -11,6 +11,11 @@ import {
   REQUIRED_SLOTS,
   SLOT_CONFIDENCE_THRESHOLD,
 } from '../nlp/slotExtractor';
+import {
+  getIndianLanguageProfile,
+  getLocalizedSlotLabel,
+  type IndianLanguageCode,
+} from '../data/indianLanguages';
 
 /**
  * Module 5: End-to-End Barge-In Architecture, State Decoupling & Phase-Dependent Policies
@@ -197,7 +202,10 @@ export function getMissingOrLowConfidenceSlots(card: StableJobCardState): {
 /**
  * Build short, interruptible CONFIRMATION readback strictly < 15 words (Shah).
  */
-export function buildConfirmationUtterance(card: StableJobCardState): string {
+export function buildConfirmationUtterance(
+  card: StableJobCardState,
+  language: IndianLanguageCode = 'en-IN'
+): string {
   const brandTon = [card.brand ?? 'AC', card.tonnage ? card.tonnage.replace(' Ton', 'T') : '']
     .filter(Boolean)
     .join(' ');
@@ -217,6 +225,11 @@ export function buildConfirmationUtterance(card: StableJobCardState): string {
     .filter(Boolean)
     .join(', ');
 
+  if (language !== 'en-IN') {
+    const profile = getIndianLanguageProfile(language);
+    return profile.tts.confirmReadback(summaryBits);
+  }
+
   const candidate = `Logged ${summaryBits}. Say Change or Confirm.`;
   const words = candidate.trim().split(/\s+/);
   if (words.length < 15) {
@@ -231,7 +244,11 @@ export function buildConfirmationUtterance(card: StableJobCardState): string {
 /**
  * Format localized delta readback for CONFIGURATION patches (Shah).
  */
-function buildPatchDeltaUtterance(card: StableJobCardState, patched: SlotName[]): string {
+function buildPatchDeltaUtterance(
+  card: StableJobCardState,
+  patched: SlotName[],
+  language: IndianLanguageCode = 'en-IN'
+): string {
   const parts: string[] = [];
   if (patched.includes('pressurePsi') && card.pressurePsi !== null) {
     parts.push(`${card.pressurePsi} PSI`);
@@ -256,6 +273,9 @@ function buildPatchDeltaUtterance(card: StableJobCardState, patched: SlotName[])
   }
 
   const deltaText = parts.length > 0 ? parts.join(', ') : 'job card';
+  if (language !== 'en-IN') {
+    return getIndianLanguageProfile(language).tts.patchDelta(deltaText);
+  }
   return `Updated to ${deltaText}. Say Confirm to send.`;
 }
 
@@ -276,9 +296,11 @@ function makePlan(text: string, isInterruptible = true): InstantaneousResponsePl
 export function processTurnInDialogueEngine(
   prevState: DialogueEngineState,
   extraction: SlotExtractionResult,
-  utteranceConfidence = 0.92
+  utteranceConfidence = 0.92,
+  language: IndianLanguageCode = 'en-IN'
 ): EngineStepOutcome {
   const { phase, stableJobCardState } = prevState;
+  const langProfile = getIndianLanguageProfile(language);
 
   // -------------------------------------------------------------------------
   // PHASE 4: FINAL_COMMIT — Conservative Intervention Policy (Shah)
@@ -291,7 +313,7 @@ export function processTurnInDialogueEngine(
       const amountLabel = stableJobCardState.serviceChargeInr
         ? `₹${stableJobCardState.serviceChargeInr.toLocaleString('en-IN')}`
         : 'this';
-      const plan = makePlan(`Did you mean cancel or send the ${amountLabel} bill?`, true);
+      const plan = makePlan(langProfile.tts.disambiguate(amountLabel), true);
       return {
         state: {
           ...prevState,
@@ -306,7 +328,7 @@ export function processTurnInDialogueEngine(
     }
 
     if (extraction.detectedIntent === 'CANCEL') {
-      const plan = makePlan('Bill cancelled. Job card kept in draft.', true);
+      const plan = makePlan(langProfile.tts.cancelled, true);
       return {
         state: {
           ...prevState,
@@ -322,7 +344,7 @@ export function processTurnInDialogueEngine(
 
     if (extraction.detectedIntent === 'PATCH_EDIT') {
       const { nextJobCard, changedSlots } = mergeSlotsIntoJobCard(stableJobCardState, extraction);
-      const plan = makePlan(buildPatchDeltaUtterance(nextJobCard, changedSlots), true);
+      const plan = makePlan(buildPatchDeltaUtterance(nextJobCard, changedSlots, language), true);
       return {
         state: {
           ...prevState,
@@ -338,7 +360,7 @@ export function processTurnInDialogueEngine(
     }
 
     if (extraction.detectedIntent === 'CONFIRM' && utteranceConfidence >= FINAL_COMMIT_CONFIDENCE_FLOOR) {
-      const plan = makePlan('WhatsApp receipt sent, van stock updated.', false);
+      const plan = makePlan(langProfile.tts.committed, false);
       return {
         state: {
           ...prevState,
@@ -361,7 +383,7 @@ export function processTurnInDialogueEngine(
     extraction.detectedIntent === 'PATCH_EDIT'
   ) {
     const { nextJobCard, changedSlots } = mergeSlotsIntoJobCard(stableJobCardState, extraction);
-    const plan = makePlan(buildPatchDeltaUtterance(nextJobCard, changedSlots), true);
+    const plan = makePlan(buildPatchDeltaUtterance(nextJobCard, changedSlots, language), true);
     return {
       state: {
         ...prevState,
@@ -385,7 +407,7 @@ export function processTurnInDialogueEngine(
       const amountLabel = stableJobCardState.serviceChargeInr
         ? `₹${stableJobCardState.serviceChargeInr.toLocaleString('en-IN')}`
         : 'this';
-      const plan = makePlan(`Did you mean cancel or send the ${amountLabel} bill?`, true);
+      const plan = makePlan(langProfile.tts.disambiguate(amountLabel), true);
       return {
         state: {
           ...prevState,
@@ -399,7 +421,7 @@ export function processTurnInDialogueEngine(
       };
     }
 
-    const plan = makePlan('WhatsApp receipt sent, van stock updated.', false);
+    const plan = makePlan(langProfile.tts.committed, false);
     return {
       state: {
         ...prevState,
@@ -417,7 +439,7 @@ export function processTurnInDialogueEngine(
     (phase === 'CONFIRMATION' || phase === 'CONFIGURATION') &&
     extraction.detectedIntent === 'CANCEL'
   ) {
-    const plan = makePlan('Held in editing. Say what to change.', true);
+    const plan = makePlan(langProfile.tts.heldInEditing, true);
     return {
       state: {
         ...prevState,
@@ -438,7 +460,25 @@ export function processTurnInDialogueEngine(
   const { missingRequired, lowConfidence } = getMissingOrLowConfidenceSlots(nextJobCard);
 
   if (missingRequired.length > 0 || lowConfidence.length > 0) {
-    const prompt =
+    let prompt: string | null = null;
+    if (language !== 'en-IN') {
+      const needKeys = Array.from(
+        new Set([
+          ...missingRequired,
+          ...lowConfidence.filter(
+            (s): s is 'brand' | 'pressurePsi' | 'serviceChargeInr' =>
+              s === 'brand' || s === 'pressurePsi' || s === 'serviceChargeInr'
+          ),
+        ])
+      );
+      if (needKeys.length > 0) {
+        prompt = langProfile.tts.missingSlots(
+          needKeys.map((k) => getLocalizedSlotLabel(language, k))
+        );
+      }
+    }
+    prompt =
+      prompt ??
       buildTargetedSlicePrompt(missingRequired, lowConfidence) ??
       'Please repeat the missing job card details.';
     const plan = makePlan(prompt, true);
@@ -457,7 +497,7 @@ export function processTurnInDialogueEngine(
   }
 
   // All required slots present with sufficient confidence -> enter CONFIRMATION
-  const confirmText = buildConfirmationUtterance(nextJobCard);
+  const confirmText = buildConfirmationUtterance(nextJobCard, language);
   const plan = makePlan(confirmText, true);
   return {
     state: {
